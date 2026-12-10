@@ -1,4 +1,17 @@
+# 비밀·개인정보는 절대 올리지 않는다
+.env
+.env.*
+*.key
+*.pem
+*.p12
+secrets/
+credentials*
+*.token
+
+# 로컬 개발용
 __pycache__/
 *.pyc
+.DS_Store
 demo-scheduled-actions/
 make_demo_workspace.py
+node_modules/
