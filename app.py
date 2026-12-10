@@ -677,7 +677,7 @@ def api_load(now=None, root=None) -> dict:
                 "id": folder,
                 "name": title,
                 "kind": kind,
-                "sched": f"월 약 {monthly}회 · 누적 {runs_total}회 실행",
+                "sched": f"월 약 {monthly:,}회 · 누적 {runs_total:,}회 실행",
                 "saveMonthly": max(5, round(monthly * ratio)),
                 "tip": tip,
                 "weight": weight,

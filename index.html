@@ -1,282 +1,456 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-wide>
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
 <title>피클 루틴 크레딧 절약 진단기</title>
 <style>
   :root {
-    --bg: #f6f8f6;
-    --card: #ffffff;
-    --ink: #172119;
-    --muted: #607063;
-    --line: #e2e8e2;
-    --accent: #1e8e5a;
-    --accent-soft: #e7f6ee;
-    --warn: #b45309;
-    --warn-soft: #fef3c7;
-    --danger: #b91c1c;
-    --danger-soft: #fee2e2;
-    --blue: #2563eb;
-    --blue-soft: #eff6ff;
+    /* 구버전 인라인 스타일 호환 */
+    --accent: #047857;
+    --accent-soft: #ECFDF5;
+    --warn: #B45309;
+    --warn-soft: #FFFBEB;
+    --danger: #B91C1C;
+    --danger-soft: #FEF2F2;
+    --line: #E5E7EB;
+    --card: #FFFFFF;
+    --bg: #FAFAFA;
+    --surface: #FFFFFF;
+    --surface-2: #F4F5F7;
+    --border: #E5E7EB;
+    --border-strong: #D1D5DB;
+    --ink: #0F172A;
+    --muted: #64748B;
+    --emerald: #059669;
+    --emerald-ink: #047857;
+    --emerald-soft: #ECFDF5;
+    --blue: #2563EB;
+    --blue-soft: #EFF6FF;
+    --amber: #B45309;
+    --amber-soft: #FFFBEB;
+    --red: #B91C1C;
+    --red-soft: #FEF2F2;
+    --radius: 12px;
+    --sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0B1220;
+      --surface: #111827;
+      --surface-2: #1A2233;
+      --border: #1F2937;
+      --border-strong: #334155;
+      --ink: #E5E7EB;
+      --muted: #94A3B8;
+      --emerald: #10B981;
+      --emerald-ink: #6EE7B7;
+      --emerald-soft: #052E23;
+      --blue: #60A5FA;
+      --blue-soft: #0B1B34;
+      --amber: #F59E0B;
+      --amber-soft: #2A1F05;
+      --red: #F87171;
+      --red-soft: #2A0E0E;
+      --accent: #6EE7B7;
+      --accent-soft: #052E23;
+      --warn: #F59E0B;
+      --warn-soft: #2A1F05;
+      --danger: #F87171;
+      --danger-soft: #2A0E0E;
+      --line: #1F2937;
+      --card: #111827;
+    }
   }
   * { box-sizing: border-box; }
+  html { color-scheme: light dark; }
+  html, body { margin: 0; }
   body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif;
     background: var(--bg);
     color: var(--ink);
-    line-height: 1.48;
-    padding: 14px 14px 48px;
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding-bottom: calc(40px + env(safe-area-inset-bottom));
   }
-  .wrap { max-width: 720px; margin: 0 auto; }
-  .hero {
-    background: linear-gradient(135deg, #166534, #1e8e5a);
-    color: #fff;
-    border-radius: 16px;
-    padding: 18px 18px 16px;
-    margin-bottom: 12px;
-  }
-  .hero h1 { font-size: 18px; margin: 0 0 5px; letter-spacing: -0.02em; }
-  .hero p { margin: 0; font-size: 13px; opacity: 0.92; }
+  .mono, .kpi-value, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  a { color: var(--emerald-ink); text-decoration: none; }
 
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
-    background: #e9eee9;
-    padding: 4px;
-    border-radius: 12px;
-    margin-bottom: 12px;
+  /* ---------- 슬림 헤더 ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
   }
-  .tab {
-    border: 0;
-    background: transparent;
-    padding: 8px 4px;
-    border-radius: 9px;
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--muted);
-    cursor: pointer;
+  .topbar-inner {
+    max-width: 1120px; margin: 0 auto;
+    padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo {
+    width: 28px; height: 28px; border-radius: 8px; flex: none;
+    background: var(--ink); color: var(--bg);
+    display: grid; place-items: center;
+    font-family: var(--mono); font-size: 13px; font-weight: 700;
+  }
+  .brand h1 { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand p { margin: 1px 0 0; font-size: 11px; color: var(--muted); font-family: var(--mono); letter-spacing: 0.01em; }
+  .status-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    padding: 4px 9px; border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted);
     white-space: nowrap;
   }
-  .tab.active {
-    background: #fff;
-    color: var(--ink);
-    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
-  }
+  .status-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--emerald); }
+  .status-badge.live { color: var(--emerald-ink); background: var(--emerald-soft); border-color: transparent; }
+  .status-badge.manual { color: var(--blue); background: var(--blue-soft); border-color: transparent; }
+  .status-badge.manual .dot { background: var(--blue); }
 
+  /* ---------- 탭 ---------- */
+  .tabs {
+    max-width: 1120px; margin: 0 auto;
+    padding: 0 16px;
+    display: flex; gap: 2px;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    border: 0; background: none; cursor: pointer;
+    padding: 12px 12px 11px;
+    font-family: var(--sans); font-size: 13px; font-weight: 600;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--ink); border-bottom-color: var(--ink); }
+
+  /* ---------- 레이아웃 ---------- */
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 16px; }
+  .stack { display: grid; gap: 12px; }
+  .dash { display: grid; gap: 12px; }
+  @media (min-width: 900px) {
+    .wrap { padding: 20px 16px; }
+    .dash { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .dash.equal { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  }
+  .hidden { display: none !important; }
+
+  /* ---------- 카드 ---------- */
   .card {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 14px;
-    margin-bottom: 11px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    min-width: 0;
   }
-  .card-title { font-size: 15px; font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .sub { font-size: 12.5px; color: var(--muted); margin: 0 0 10px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .card-title { margin: 0; font-size: 13.5px; font-weight: 650; letter-spacing: -0.005em; }
+  .card-title .eyebrow { display: block; font-family: var(--mono); font-size: 10.5px; font-weight: 500; color: var(--muted); letter-spacing: 0.04em; margin-bottom: 3px; }
+  .hint { margin: 0; font-size: 12px; color: var(--muted); }
+  .hint + .hint { margin-top: 6px; }
 
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 7px;
-    margin-bottom: 10px;
-  }
-  .stat {
-    background: var(--bg);
-    border-radius: 10px;
-    padding: 9px 7px;
-    text-align: center;
-  }
-  .stat .num { font-size: 18px; font-weight: 800; color: var(--ink); }
-  .stat .num.green { color: var(--accent); }
-  .stat .num.warn { color: var(--warn); }
-  .stat .num.blue { color: var(--blue); }
-  .stat .lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
-
-  .routine-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 9px;
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: 11px;
-    margin-bottom: 7px;
-    cursor: pointer;
-    background: #fff;
-  }
-  .routine-item.checked {
-    border-color: var(--accent);
-    background: #f5fbf7;
-  }
-  .routine-item input[type="checkbox"] {
-    margin-top: 3px;
-    width: 17px;
-    height: 17px;
-    accent-color: var(--accent);
-    flex-shrink: 0;
-  }
-  .routine-body { flex: 1; min-width: 0; }
-  .routine-name { font-size: 13.5px; font-weight: 700; word-break: keep-all; }
-  .routine-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
-  .routine-tip { font-size: 12px; color: #2b4532; margin-top: 4px; background: var(--accent-soft); padding: 4px 8px; border-radius: 6px; }
-  .badge {
-    display: inline-block;
-    font-size: 10.5px;
-    font-weight: 700;
-    padding: 2px 6px;
-    border-radius: 999px;
-    margin-left: 4px;
-    vertical-align: middle;
-  }
-  .badge-save { background: var(--warn-soft); color: var(--warn); }
-  .badge-heavy { background: var(--danger-soft); color: var(--danger); }
-  .badge-ok { background: var(--accent-soft); color: var(--accent); }
-
-  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
-  .btn {
-    flex: 1;
-    border: 0;
-    border-radius: 11px;
-    padding: 11px 12px;
-    font-size: 13.5px;
-    font-weight: 700;
-    cursor: pointer;
-    text-align: center;
-    text-decoration: none;
-    display: inline-block;
-  }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-ghost { background: #edf2ed; color: var(--ink); }
-
-  /* 7일 차트 */
-  .chart-7d {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 6px;
-    align-items: end;
-    height: 120px;
-    padding-top: 14px;
-    border-bottom: 1px solid var(--line);
-    margin-bottom: 8px;
-  }
-  .day-col {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    height: 100%;
-    justify-content: flex-end;
-  }
-  .bar-stack {
-    width: 20px;
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: stretch;
-    border-radius: 5px 5px 0 0;
+  /* ---------- KPI ---------- */
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     overflow: hidden;
-    background: #eef2ee;
   }
-  .bar-ai { background: #94a3b8; }
-  .bar-saved { background: var(--accent); }
-  .day-lbl { font-size: 10.5px; color: var(--muted); margin-top: 4px; }
-  .day-val { font-size: 10px; font-weight: 700; color: var(--accent); margin-bottom: 2px; }
+  .kpi .cell { padding: 14px 16px; border-right: 1px solid var(--border); min-width: 0; }
+  .kpi .cell:last-child { border-right: 0; }
+  .kpi .label { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi .value { font-family: var(--mono); font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; margin-top: 2px; }
+  .kpi .value.em { color: var(--emerald); }
+  .kpi .value.am { color: var(--amber); }
+  .kpi .value.bl { color: var(--blue); }
+  .kpi-note { margin: 0; font-size: 12px; color: var(--muted); padding: 0 2px; }
 
-  /* 24시간 타임테이블 */
-  .hours-grid {
-    display: grid;
-    grid-template-columns: repeat(8, 1fr);
-    gap: 4px;
-    margin-bottom: 10px;
-  }
-  .h-cell {
-    border-radius: 7px;
-    padding: 6px 2px;
-    text-align: center;
-    font-size: 10.5px;
-    line-height: 1.25;
-    border: 1px solid var(--line);
-  }
-  .h-0 { background: #f8faf8; color: var(--muted); }
-  .h-1 { background: #e7f6ee; color: #166534; }
-  .h-2 { background: #fef3c7; color: #92400e; border-color: #fde68a; }
-  .h-3 { background: #fee2e2; color: #991b1b; border-color: #fecaca; font-weight: 800; }
-
-  /* 시뮬레이터 */
-  .sim-box {
-    background: #f0f7f3;
-    border: 1px solid #cce7d7;
-    border-radius: 12px;
-    padding: 12px;
-    margin-bottom: 10px;
-  }
-  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 6px 0; }
-  .meter-bg { height: 12px; background: #e2e8e2; border-radius: 999px; overflow: hidden; margin: 6px 0; }
-  .meter-fill { height: 100%; background: var(--accent); transition: width 0.2s; }
-  .meter-fill.over { background: var(--danger); }
-
-  label { display: block; font-size: 12.5px; font-weight: 700; margin: 9px 0 4px; }
-  input[type="text"], select, textarea {
-    width: 100%;
-    padding: 9px 11px;
-    border: 1px solid var(--line);
+  /* ---------- 리스트 ---------- */
+  .list { display: grid; gap: 8px; }
+  .item {
+    display: flex; align-items: flex-start; gap: 10px;
+    border: 1px solid var(--border);
     border-radius: 10px;
-    font-size: 13.5px;
-    font-family: inherit;
+    padding: 11px 12px;
+    background: var(--surface);
+    min-width: 0;
+  }
+  .item.selectable { cursor: pointer; }
+  .item.selectable:hover { border-color: var(--border-strong); }
+  .item.checked { border-color: var(--emerald); background: var(--emerald-soft); }
+  .item input[type="checkbox"] {
+    margin: 2px 0 0; width: 16px; height: 16px; flex: none;
+    accent-color: var(--emerald);
+  }
+  .item-body { flex: 1; min-width: 0; }
+  .item-title { font-size: 13px; font-weight: 600; word-break: break-word; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .item-meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .item-tip { font-size: 11.5px; color: var(--muted); margin-top: 7px; padding: 0 0 0 10px; border-left: 2px solid var(--border-strong); line-height: 1.5; }
+  .item-tip.warn { background: var(--amber-soft); border-color: transparent; color: var(--ink); }
+  .item-link { display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 600; color: var(--emerald-ink); }
+  .empty { font-size: 12.5px; color: var(--muted); padding: 2px 0; }
+
+  /* ---------- 배지 ---------- */
+  .badge {
+    display: inline-flex; align-items: center;
+    font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+    padding: 2px 6px; border-radius: 6px;
+    border: 1px solid var(--border);
+    color: var(--muted); background: var(--surface-2);
+    white-space: nowrap;
+  }
+  .badge.save { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+  .badge.heavy { color: var(--red); background: var(--red-soft); border-color: transparent; }
+  .badge.ok { color: var(--emerald-ink); background: var(--emerald-soft); border-color: transparent; }
+  .badge.blue { color: var(--blue); background: var(--blue-soft); border-color: transparent; }
+
+  /* ---------- 버튼 ---------- */
+  .row { display: flex; gap: 8px; margin-top: 12px; }
+  .btn {
+    appearance: none; border: 1px solid var(--border-strong);
+    background: var(--surface); color: var(--ink);
+    border-radius: 9px; padding: 10px 14px;
+    font-family: var(--sans); font-size: 13px; font-weight: 600;
+    cursor: pointer; text-align: center; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    flex: 1; min-width: 0;
+  }
+  .btn:hover { border-color: var(--muted); }
+  .btn-primary { background: var(--emerald); border-color: var(--emerald); color: #FFFFFF; }
+  .btn-primary:hover { filter: brightness(0.96); border-color: var(--emerald); }
+  .btn-ghost { background: transparent; border-color: var(--border); color: var(--muted); }
+  .btn-sm { flex: none; padding: 6px 10px; font-size: 12px; }
+  .link-btn { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--emerald-ink); cursor: pointer; }
+
+  /* ---------- 폼 ---------- */
+  label.field { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 12px 0 5px; }
+  input[type="text"], select, textarea {
+    width: 100%; padding: 10px 11px;
+    border: 1px solid var(--border); border-radius: 9px;
+    background: var(--surface); color: var(--ink);
+    font-family: var(--sans); font-size: 16px;
+  }
+  input[type="text"]:focus, select:focus, textarea:focus { outline: none; border-color: var(--emerald); box-shadow: 0 0 0 3px var(--emerald-soft); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .check-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 9px; padding: 9px 10px; margin-top: 17px; font-size: 12.5px; font-weight: 600; }
+  .check-row input { width: 16px; height: 16px; accent-color: var(--emerald); }
+
+  /* ---------- 7일 차트 ---------- */
+  .chart {
+    display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px; align-items: end;
+    height: 150px; padding-top: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .day-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; }
+  .bar-stack { width: 22px; max-width: 100%; display: flex; flex-direction: column-reverse; gap: 2px; }
+  .bar { width: 100%; border-radius: 3px; }
+  .bar-ai { background: var(--border-strong); }
+  .bar-saved { background: var(--emerald); }
+  .day-lbl { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-top: 6px; }
+  .day-val { font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--emerald); margin-bottom: 4px; min-height: 12px; }
+  .legend { display: flex; gap: 14px; justify-content: center; margin-top: 10px; font-size: 11.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+  /* ---------- 24시간 ---------- */
+  .hours { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+  .h-cell {
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 2px; text-align: center;
+    font-family: var(--mono); font-size: 10px; line-height: 1.3;
+    color: var(--muted); background: var(--surface);
+  }
+  .h-cell b { display: block; font-size: 11px; font-weight: 600; color: var(--ink); }
+  .h-0 { color: var(--border-strong); background: var(--surface-2); }
+  .h-0 b { color: var(--muted); font-weight: 500; }
+  .h-1 { background: rgba(5,150,105,0.07); border-color: rgba(5,150,105,0.18); }
+  .h-2 { background: rgba(5,150,105,0.14); border-color: rgba(5,150,105,0.28); }
+  .h-3 { background: rgba(5,150,105,0.22); border-color: rgba(5,150,105,0.38); }
+  .advice { font-size: 12px; color: var(--ink); margin-top: 12px; }
+  .advice b { font-weight: 650; }
+
+  /* ---------- 시뮬레이터 ---------- */
+  .sim-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .sim-stat { background: var(--surface-2); border-radius: 10px; padding: 10px; text-align: center; }
+  .sim-stat .v { font-family: var(--mono); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sim-stat .l { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .budget-line { display: flex; justify-content: space-between; align-items: baseline; margin-top: 14px; font-size: 12px; color: var(--muted); }
+  .budget-line strong { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+  input[type="range"] { width: 100%; margin: 10px 0 6px; accent-color: var(--emerald); }
+  .meter { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .meter-fill { height: 100%; width: 0; background: var(--emerald); border-radius: 999px; transition: width 0.2s ease; }
+  .meter-fill.over { background: var(--red); }
+  .verdict { font-size: 12.5px; font-weight: 600; margin-top: 10px; }
+
+  /* ---------- 코드 박스 ---------- */
+  .code {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word;
+    color: var(--ink); margin-top: 10px;
+    user-select: all; -webkit-user-select: all;
+  }
+  .foot { max-width: 1120px; margin: 8px auto 0; padding: 0 16px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  /* ---------- 레거시 클래스 호환 (리스트 마크업 재사용) ---------- */
+  .routine-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px 12px; background: var(--surface);
+    min-width: 0;
+    transition: background-color .18s ease, border-color .18s ease, transform .12s ease;
+  }
+  .routine-item.checked { border-color: rgba(5,150,105,0.55); background: rgba(5,150,105,0.06); }
+  .routine-item input[type="checkbox"], .check-row input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    margin: 2px 0 0; width: 18px; height: 18px; flex: none;
+    border: 1.5px solid var(--border-strong); border-radius: 5px;
+    background: var(--surface); cursor: pointer;
+    display: inline-grid; place-content: center;
+    transition: background-color .16s ease, border-color .16s ease, transform .12s var(--ease);
+  }
+  .routine-item input[type="checkbox"]::after, .check-row input[type="checkbox"]::after {
+    content: ""; width: 10px; height: 10px; transform: scale(0);
+    transition: transform .18s var(--ease);
     background: #fff;
+    clip-path: polygon(14% 46%, 0 62%, 40% 100%, 100% 20%, 86% 6%, 38% 72%);
   }
-  .prompt-out {
-    background: #141a15;
-    color: #e6f2e8;
-    border-radius: 11px;
-    padding: 11px;
-    font-size: 12.5px;
-    white-space: pre-wrap;
-    word-break: break-word;
-    margin-top: 8px;
+  .routine-item input[type="checkbox"]:checked, .check-row input[type="checkbox"]:checked {
+    background: var(--emerald); border-color: var(--emerald);
   }
-  .hidden { display: none; }
+  .routine-item input[type="checkbox"]:checked::after, .check-row input[type="checkbox"]:checked::after { transform: scale(1); }
+  .routine-item input[type="checkbox"]:active { transform: scale(0.92); }
+  .routine-body { flex: 1; min-width: 0; }
+  .routine-name { font-size: 13px; font-weight: 600; word-break: break-word; }
+  .routine-meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .routine-tip { font-size: 11.5px; color: var(--muted); margin-top: 7px; padding: 0 0 0 10px; border-left: 2px solid var(--border-strong); line-height: 1.5; }
+  .routine-tip.warn { border-left-color: var(--amber); color: var(--muted); }
+  .badge-save { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+  .badge-heavy { color: var(--red); background: var(--red-soft); border-color: transparent; }
+  .badge-ok { color: var(--emerald-ink); background: var(--emerald-soft); border-color: transparent; }
+  .badge { display: inline-flex; align-items: center; font-family: var(--mono); font-size: 10.5px; font-weight: 600; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+
+  /* ---------- 모션 ---------- */
+  :root { --ease: cubic-bezier(0.16, 1, 0.3, 1); }
+  .card { transition: border-color .2s ease, background-color .2s ease; }
+  .btn, .tab, .link-btn { transition: transform .12s var(--ease), background-color .18s ease, border-color .18s ease, color .18s ease; }
+  .btn:active { transform: scale(0.99); }
+  .routine-item.selectable:active,
+  .routine-item[data-id]:active { transform: scale(0.995); }
+  .tab:active { transform: scale(0.98); }
+  .status-badge { transition: color .2s ease, background-color .2s ease; }
+  .status-badge .dot { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+  .panel-enter { animation: panelIn .3s var(--ease) both; }
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  .list > * { animation: itemIn .32s var(--ease) both; }
+  .list > *:nth-child(2) { animation-delay: .03s; }
+  .list > *:nth-child(3) { animation-delay: .06s; }
+  .list > *:nth-child(4) { animation-delay: .09s; }
+  .list > *:nth-child(5) { animation-delay: .12s; }
+  .list > *:nth-child(n+6) { animation-delay: .14s; }
+  @keyframes itemIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .bar-ai, .bar-saved { transition: height .45s var(--ease), background-color .2s ease; }
+  .day-col .bar-ai { animation: barIn .5s var(--ease) both; transform-origin: bottom; }
+  .day-col .bar-saved { animation: barIn .5s var(--ease) both; animation-delay: .04s; transform-origin: bottom; }
+  @keyframes barIn { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+  .h-cell { transition: background-color .2s ease, border-color .2s ease, transform .15s var(--ease); }
+  .h-cell.bump { transform: scale(1.06); }
+
+  .meter-fill { transition: width .55s var(--ease), background-color .3s ease; }
+  .sim-stat .v, .kpi .value { transition: color .2s ease; }
+  .routine-item.checked { box-shadow: inset 0 0 0 1px rgba(5,150,105,0.14); }
+
+  /* ---------- 접근성 / 모바일 ---------- */
+  .tab { min-height: 44px; }
+  .btn { min-height: 44px; }
+  .link-btn { min-height: 32px; padding: 6px 2px; }
+  .check-row { min-height: 44px; }
+  .item, .routine-item { min-height: 44px; }
+  body { overflow-x: hidden; }
+  .wrap, .dash, .stack, .kpi, .card { min-width: 0; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="hero">
-    <h1>⚡ 피클 루틴 크레딧 절약 진단기</h1>
-    <p>실측 실행 로그·작업 무게·시간대 몰림까지 한 번에 진단하고 0원 스킵을 적용합니다</p>
-  </div>
 
-  <div class="tabs">
-    <button class="tab active" data-tab="mine">내 루틴</button>
-    <button class="tab" data-tab="history">방어·몰림</button>
-    <button class="tab" data-tab="sim">시뮬레이터</button>
-    <button class="tab" data-tab="presets">프리셋·공용</button>
-  </div>
-
-  <!-- TAB 1: 내 루틴 진단 + 고비용 브라우저 전환 -->
-  <div id="tab-mine">
-    <div id="manualCard" class="card hidden">
-      <div class="card-title">
-        <span>✍️ 직접 입력으로 진단</span>
-        <span id="manualCount" style="font-size:11.5px;color:var(--muted);">0개</span>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="logo">CO</div>
+      <div>
+        <h1>루틴 크레딧 절약 진단기</h1>
+        <p>routine · credit optimizer</p>
       </div>
-      <p class="sub" id="manualNote">루틴 이름과 주기만 넣으면 아래에서 바로 절약 후보를 계산합니다. (입력한 내용은 이 기기에만 저장됩니다)</p>
+    </div>
+    <span class="status-badge" id="modeLabel"><span class="dot"></span>Live Scan</span>
+  </div>
+</header>
 
-      <label for="mName">루틴 이름</label>
-      <input type="text" id="mName" placeholder="예: 매일 아침 공고 확인" />
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+<div class="tabs" role="tablist">
+  <button class="tab active" data-tab="mine">진단</button>
+  <button class="tab" data-tab="history">방어 · 몰림</button>
+  <button class="tab" data-tab="sim">시뮬레이터</button>
+  <button class="tab" data-tab="presets">프리셋</button>
+</div>
+
+<div class="wrap">
+
+  <!-- ================= TAB 1 : 진단 ================= -->
+  <div id="tab-mine" class="stack">
+
+    <div id="manualCard" class="card hidden">
+      <div class="card-head">
+        <h2 class="card-title"><span class="eyebrow">manual input</span>직접 입력으로 진단</h2>
+        <span class="badge" id="manualCount">0개</span>
+      </div>
+      <p class="hint" id="manualNote">루틴 이름과 주기만 넣으면 바로 절약 후보를 계산합니다. 입력한 내용은 이 기기에만 저장됩니다.</p>
+
+      <label class="field" for="mName">루틴 이름</label>
+      <input type="text" id="mName" placeholder="예: 매일 아침 공고 확인" autocomplete="off" />
+      <div class="grid-2">
         <div>
-          <label for="mKind">하는 일</label>
+          <label class="field" for="mKind">하는 일</label>
           <select id="mKind">
             <option value="mail">메일·회신 감시</option>
             <option value="watch">공고·페이지 변화 감시</option>
             <option value="collect">새 글 수집</option>
             <option value="sync">동기화·백업</option>
             <option value="queue">정리·대기열 처리</option>
-            <option value="browser">브라우저 자동화(로그인·클릭)</option>
+            <option value="browser">브라우저 자동화</option>
             <option value="publish">글·영상 생성/발행</option>
           </select>
         </div>
         <div>
-          <label for="mPeriod">주기</label>
+          <label class="field" for="mPeriod">주기</label>
           <select id="mPeriod">
             <option value="30m">30분마다</option>
             <option value="1h">1시간마다</option>
@@ -288,150 +462,183 @@
           </select>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;">
+      <div class="grid-2">
         <div>
-          <label for="mHour">실행 시각 (선택)</label>
-          <input type="text" id="mHour" inputmode="numeric" placeholder="09" maxlength="2" />
+          <label class="field" for="mHour">실행 시각 (선택)</label>
+          <input type="text" id="mHour" inputmode="numeric" placeholder="09" maxlength="2" autocomplete="off" />
         </div>
-        <label class="routine-item" style="margin:0;padding:9px;">
-          <input type="checkbox" id="mCheck" />
-          <span class="routine-body" style="font-size:12.5px;font-weight:700;">이미 check.sh 있음</span>
-        </label>
+        <label class="check-row" for="mCheck"><input type="checkbox" id="mCheck" />이미 check.sh 있음</label>
       </div>
-      <div class="btn-row">
+      <div class="row">
         <button type="button" class="btn btn-primary" id="mAdd">루틴 추가</button>
         <button type="button" class="btn btn-ghost" id="mClear">전체 지우기</button>
       </div>
-      <div id="manualList" style="margin-top:10px;"></div>
+      <div id="manualList" class="list" style="margin-top:12px;"></div>
     </div>
 
-    <div class="card">
-      <div class="card-title">
-        <span id="summaryTitle">📋 실시간 스캔 요약</span>
-        <span id="modeLabel" style="font-size:11.5px;color:var(--accent);font-weight:700;">자동 갱신</span>
+    <div class="kpi">
+      <div class="cell">
+        <div class="label">전체 활성 루틴</div>
+        <div class="value" id="statTotal">-</div>
       </div>
-      <div class="stats">
-        <div class="stat"><div class="num" id="statTotal">-</div><div class="lbl">전체 루틴</div></div>
-        <div class="stat"><div class="num green" id="statOpt">-</div><div class="lbl">사전 체크 ON</div></div>
-        <div class="stat"><div class="num warn" id="statCand">-</div><div class="lbl">절약 후보</div></div>
+      <div class="cell">
+        <div class="label">사전 체크 ON</div>
+        <div class="value em" id="statOpt">-</div>
       </div>
-      <p class="sub" id="mineDesc">사전 체크(`check.sh`)를 붙이면 새 메일·새 글이 없을 때 AI를 깨우지 않고 0원으로 넘깁니다.</p>
-    </div>
-
-    <div class="card">
-      <div class="card-title">
-        <span>🎯 사전 체크 도입 추천</span>
-        <button type="button" class="btn-ghost" id="toggleAllBtn" style="border:0;padding:4px 9px;border-radius:8px;font-size:11.5px;font-weight:700;cursor:pointer;">전체 선택</button>
-      </div>
-      <div id="candList"></div>
-      <div class="btn-row">
-        <a class="btn btn-primary" id="applyMineLink" href="prompt:선택한 루틴들에 무료 사전 조건 체크를 적용해 주세요.">선택한 루틴에 0원 스킵 적용하기</a>
+      <div class="cell">
+        <div class="label">절약 후보</div>
+        <div class="value am" id="statCand">-</div>
       </div>
     </div>
+    <p class="kpi-note" id="mineDesc">스캔 결과를 불러오는 중입니다.</p>
 
-    <div class="card">
-      <div class="card-title"><span>🔥 고비용 브라우저 → API 경량화 후보</span></div>
-      <p class="sub">브라우저를 매번 여는 무거운 루틴 중 API·스크립트로 바꿀 수 있는 항목입니다.</p>
-      <div id="heavyList"></div>
-    </div>
-  </div>
-
-  <!-- TAB 2: 방어 히스토리 & 24시간 타임테이블 -->
-  <div id="tab-history" class="hidden">
-    <div class="card">
-      <div class="card-title"><span>🛡️ 최근 7일 무료 방어 히스토리</span></div>
-      <div class="stats">
-        <div class="stat"><div class="num green" id="histSaved30">-</div><div class="lbl">30일 무료 방어</div></div>
-        <div class="stat"><div class="num" id="histAi30">-</div><div class="lbl">30일 AI 실행</div></div>
-        <div class="stat"><div class="num blue" id="histRate">-</div><div class="lbl">실측 방어율</div></div>
-      </div>
-      <div class="chart-7d" id="chart7d"></div>
-      <div style="display:flex;gap:12px;font-size:11.5px;color:var(--muted);justify-content:center;">
-        <span>🟩 무료 방어(0원 스킵)</span>
-        <span>⬜ 실제 AI 실행</span>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span>⏰ 24시간 루틴 몰림 진단 (KST)</span></div>
-      <p class="sub">고정 시각 루틴이 같은 시간대에 몰리면 슬롯 대기·크레딧 급감이 생깁니다.</p>
-      <div class="hours-grid" id="hoursGrid"></div>
-      <div id="peakAdvice" style="font-size:12.5px;color:var(--ink);"></div>
-      <div class="btn-row">
-        <a class="btn btn-ghost" id="spreadTimeLink" href="prompt:몰려 있는 루틴 실행 시각을 한가한 시간대로 15~20분씩 분산 조정해 주세요.">피크 시간대 자동 분산 시키기</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- TAB 3: 정밀 크레딧 시뮬레이터 -->
-  <div id="tab-sim" class="hidden">
-    <div class="card">
-      <div class="card-title"><span>🎛️ 실측 기반 크레딧 소진 시뮬레이터</span></div>
-      <p class="sub">각 루틴의 <b>실제 실행률(check.sh 반영)</b> × <b>작업 무게(Light 1x / API 2.5x / Browser 5x)</b>로 계산합니다.</p>
-
-      <div class="sim-box">
-        <div class="stats" style="margin-bottom:8px;">
-          <div class="stat"><div class="num" id="simCurUnits">-</div><div class="lbl">현재 일일 유닛</div></div>
-          <div class="stat"><div class="num green" id="simAfterUnits">-</div><div class="lbl">최적화 후 일일</div></div>
-          <div class="stat"><div class="num blue" id="simLife">-</div><div class="lbl">크레딧 수명</div></div>
+    <div class="dash">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">priority</span>사전 체크 도입 추천</h2>
+          <button type="button" class="link-btn" id="toggleAllBtn">전체 선택</button>
         </div>
-        <label style="margin-top:4px;">내 일일 크레딧 예산 (유닛 기준): <strong id="budgetVal">120</strong> 유닛/일</label>
-        <input type="range" id="budgetRange" min="20" max="400" step="10" value="120" />
-        <div class="meter-bg"><div class="meter-fill" id="meterFill" style="width:50%;"></div></div>
-        <div id="simVerdict" style="font-size:12.5px;font-weight:700;margin-top:4px;"></div>
-      </div>
+        <div id="candList" class="list"></div>
+        <div class="row">
+          <a class="btn btn-primary" id="applyMineLink" href="prompt:선택한 루틴들에 무료 사전 조건 체크를 적용해 주세요.">선택한 루틴에 0원 스킵 적용</a>
+        </div>
+      </section>
 
-      <div class="card-title" style="font-size:14px;margin-top:6px;">
-        <span>최적화를 적용할 루틴</span>
-      </div>
-      <p class="sub" style="margin:-4px 0 8px;">절약 효과가 있는 루틴은 기본으로 켜 두었습니다. 이번에 건드리지 않을 루틴만 체크를 끄면 숫자가 다시 계산됩니다.</p>
-      <div id="simTopList"></div>
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">heavy routines</span>고비용 브라우저 → API</h2>
+        </div>
+        <p class="hint" style="margin-bottom:10px;">브라우저를 매번 여는 루틴 중 API·스크립트로 바꿀 수 있는 항목입니다.</p>
+        <div id="heavyList" class="list"></div>
+      </section>
     </div>
   </div>
 
-  <!-- TAB 4: 원클릭 프리셋 팩 & 스토어 공용 생성기 -->
-  <div id="tab-presets" class="hidden">
-    <div class="card">
-      <div class="card-title"><span>📦 원클릭 절약 프리셋 팩</span></div>
-      <p class="sub">검증된 4대 무료 사전 체크 패턴을 바로 적용해 보세요.</p>
-      <div id="presetList"></div>
+  <!-- ================= TAB 2 : 방어 · 몰림 ================= -->
+  <div id="tab-history" class="stack hidden">
+    <div class="dash equal">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">last 7 days</span>무료 방어 히스토리</h2>
+        </div>
+        <div class="kpi" style="border:0; background:transparent; grid-template-columns:repeat(3,minmax(0,1fr));">
+          <div class="cell" style="padding:0 10px 0 0; border-right:1px solid var(--border);">
+            <div class="label">30일 무료 방어</div>
+            <div class="value em" id="histSaved30" style="font-size:20px;">-</div>
+          </div>
+          <div class="cell" style="padding:0 10px; border-right:1px solid var(--border);">
+            <div class="label">30일 AI 실행</div>
+            <div class="value" id="histAi30" style="font-size:20px;">-</div>
+          </div>
+          <div class="cell" style="padding:0 0 0 10px; border-right:0;">
+            <div class="label">실측 방어율</div>
+            <div class="value bl" id="histRate" style="font-size:20px;">-</div>
+          </div>
+        </div>
+        <div class="chart" id="chart7d"></div>
+        <div class="legend">
+          <span><i style="background:var(--emerald);"></i>무료 방어(0원 스킵)</span>
+          <span><i style="background:var(--border-strong);"></i>실제 AI 실행</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">24h / KST</span>루틴 몰림 진단</h2>
+        </div>
+        <p class="hint" style="margin-bottom:10px;">고정 시각 루틴이 같은 시간대에 몰리면 슬롯 대기와 크레딧 급감이 생깁니다.</p>
+        <div class="hours" id="hoursGrid"></div>
+        <div class="advice" id="peakAdvice"></div>
+        <div class="row">
+          <a class="btn btn-ghost" id="spreadTimeLink" href="prompt:몰려 있는 루틴 실행 시각을 한가한 시간대로 15~20분씩 분산 조정해 주세요.">피크 시간대 자동 분산</a>
+        </div>
+      </section>
     </div>
+  </div>
 
-    <div class="card">
-      <div class="card-title"><span>✨ 다른 피클 유저용 공용 진단기</span></div>
-      <p class="sub">루틴 이름과 유형을 넣으면 누구의 피클에도 붙일 수 있는 최적화 명령어를 만듭니다.</p>
+  <!-- ================= TAB 3 : 시뮬레이터 ================= -->
+  <div id="tab-sim" class="stack hidden">
+    <div class="dash equal">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">simulator</span>크레딧 소진 시뮬레이션</h2>
+        </div>
+        <p class="hint" style="margin-bottom:12px;">루틴별 <b>실측 실행률</b> × <b>작업 무게</b>(텍스트 1x / API 2.5x / 브라우저 5x)로 계산합니다.</p>
 
-      <label for="rName">루틴 이름</label>
-      <input type="text" id="rName" placeholder="예: 매일 네이버 메일 답장 감시" value="매일 중요 메일·공고 감시" />
+        <div class="sim-stats">
+          <div class="sim-stat"><div class="v" id="simCurUnits">-</div><div class="l">현재 일일 유닛</div></div>
+          <div class="sim-stat"><div class="v" id="simAfterUnits" style="color:var(--emerald);">-</div><div class="l">최적화 후 일일</div></div>
+          <div class="sim-stat"><div class="v" id="simLife" style="color:var(--blue);">-</div><div class="l">크레딧 수명</div></div>
+        </div>
 
-      <label for="rType">루틴 유형</label>
-      <select id="rType">
-        <option value="mail">이메일 답장·알림 감시</option>
-        <option value="web">웹페이지 공고·가격 변동 감시</option>
-        <option value="sns">커뮤니티·뉴스레터·RSS 수집</option>
-        <option value="git">GitHub·드라이브 동기화</option>
-        <option value="queue">미완료 목록·대기열 처리</option>
-      </select>
+        <div class="budget-line"><span>내 일일 크레딧 예산</span><strong><span id="budgetVal">120</span> 유닛/일</strong></div>
+        <input type="range" id="budgetRange" min="20" max="400" step="10" value="120" />
+        <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
+        <div class="verdict" id="simVerdict"></div>
+      </section>
 
-      <label for="rFreq">하루 실행 횟수</label>
-      <select id="rFreq">
-        <option value="48">30분마다 (월 ~1,440회)</option>
-        <option value="24">1시간마다 (월 ~720회)</option>
-        <option value="6" selected>4시간마다 (월 ~180회)</option>
-        <option value="1">하루 1회 (월 ~30회)</option>
-      </select>
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">apply</span>최적화를 적용할 루틴</h2>
+        </div>
+        <p class="hint" style="margin-bottom:10px;">절약 효과가 있는 루틴은 기본으로 켜 두었습니다. 이번에 건드리지 않을 루틴만 체크를 끄세요.</p>
+        <div id="simTopList" class="list"></div>
+      </section>
+    </div>
+  </div>
 
-      <label>내 피클에 그대로 보내는 명령어 (길게 눌러 복사 가능)</label>
-      <div class="prompt-out" id="promptOut" style="user-select:all;-webkit-user-select:all;"></div>
+  <!-- ================= TAB 4 : 프리셋 ================= -->
+  <div id="tab-presets" class="stack hidden">
+    <div class="dash equal">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">presets</span>원클릭 절약 프리셋</h2>
+        </div>
+        <p class="hint" style="margin-bottom:10px;">검증된 4가지 무료 사전 체크 패턴입니다.</p>
+        <div id="presetList" class="list"></div>
+      </section>
 
-      <div class="btn-row">
-        <a class="btn btn-primary" id="sendGenLink" href="prompt:내 루틴에 무료 사전 조건 체크를 붙여서 크레딧을 절약해 줘.">피클에 바로 시키기</a>
-      </div>
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">generator</span>내 루틴용 명령어 만들기</h2>
+        </div>
+        <p class="hint">루틴 이름·유형·주기를 넣으면 피클에 그대로 보낼 수 있는 최적화 명령어를 만듭니다.</p>
+
+        <label class="field" for="rName">루틴 이름</label>
+        <input type="text" id="rName" placeholder="예: 매일 중요 메일·공고 감시" value="매일 중요 메일·공고 감시" autocomplete="off" />
+
+        <label class="field" for="rType">루틴 유형</label>
+        <select id="rType">
+          <option value="mail">이메일 답장·알림 감시</option>
+          <option value="web">웹페이지 공고·가격 변동 감시</option>
+          <option value="sns">커뮤니티·뉴스레터·RSS 수집</option>
+          <option value="git">GitHub·드라이브 동기화</option>
+          <option value="queue">미완료 목록·대기열 처리</option>
+        </select>
+
+        <label class="field" for="rFreq">하루 실행 횟수</label>
+        <select id="rFreq">
+          <option value="48">30분마다 (월 ~1,440회)</option>
+          <option value="24">1시간마다 (월 ~720회)</option>
+          <option value="6" selected>4시간마다 (월 ~180회)</option>
+          <option value="1">하루 1회 (월 ~30회)</option>
+        </select>
+
+        <label class="field">피클에 보낼 명령어</label>
+        <div class="code" id="promptOut"></div>
+
+        <div class="row">
+          <a class="btn btn-primary" id="sendGenLink" href="prompt:내 루틴에 무료 사전 조건 체크를 붙여서 크레딧을 절약해 줘.">피클에 바로 시키기</a>
+        </div>
+      </section>
     </div>
   </div>
 </div>
 
+<p class="foot">check.sh 조건이 없을 때 AI 호출 없이 0원 스킵 · 읽기 전용 · 계산은 이 기기 안에서</p>
+
 <script>
+
 const STATE = window.initialData || {
   total: 0, optimized: 0, candidates: [], heavy: [],
   history: { days: [], saved_30d: 0, ai_30d: 0 },
@@ -443,16 +650,50 @@ const simDisabledIds = new Set();
 let simSeeded = false;
 
 // 탭 전환
+const PANELS = ["mine", "history", "sim", "presets"];
 document.querySelectorAll(".tab").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
     const target = btn.dataset.tab;
-    ["mine", "history", "sim", "presets"].forEach(t => {
-      document.getElementById("tab-" + t).classList.toggle("hidden", t !== target);
+    if (!target || btn.classList.contains("active")) return;
+    document.querySelectorAll(".tab").forEach(b => {
+      b.classList.remove("active");
+      b.setAttribute("aria-selected", "false");
     });
+    btn.classList.add("active");
+    btn.setAttribute("aria-selected", "true");
+    PANELS.forEach(t => {
+      const panel = document.getElementById("tab-" + t);
+      if (!panel) return;
+      const show = t === target;
+      panel.classList.toggle("hidden", !show);
+      panel.classList.remove("panel-enter");
+      if (show) {
+        void panel.offsetWidth;
+        panel.classList.add("panel-enter");
+      }
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
   });
 });
+
+function animateNumber(el, to, suffix) {
+  if (!el) return;
+  const tail = suffix || "";
+  const target = Math.round(num(to));
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const from = Number(el.dataset.v || 0);
+  el.dataset.v = String(target);
+  if (reduce || Math.abs(target - from) < 1) { el.textContent = target.toLocaleString() + tail; return; }
+  const start = performance.now();
+  const duration = 520;
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    el.textContent = Math.round(from + (target - from) * eased).toLocaleString() + tail;
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
 
 function esc(s) {
   return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
@@ -476,9 +717,9 @@ function promptSafe(value, max) {
 }
 
 function renderMine() {
-  document.getElementById("statTotal").textContent = num(STATE.total);
-  document.getElementById("statOpt").textContent = num(STATE.optimized);
-  document.getElementById("statCand").textContent = (STATE.candidates || []).length;
+  animateNumber(document.getElementById("statTotal"), STATE.total);
+  animateNumber(document.getElementById("statOpt"), STATE.optimized);
+  animateNumber(document.getElementById("statCand"), (STATE.candidates || []).length);
 
   const list = document.getElementById("candList");
   const cands = STATE.candidates || [];
@@ -488,10 +729,10 @@ function renderMine() {
     list.innerHTML = cands.map(c => {
       const ck = selectedIds.has(c.id);
       return `
-        <label class="routine-item ${ck ? "checked" : ""}" data-id="${esc(c.id)}">
+        <label class="routine-item selectable ${ck ? "checked" : ""}" data-id="${esc(c.id)}">
           <input type="checkbox" ${ck ? "checked" : ""} />
           <div class="routine-body">
-            <div class="routine-name">${esc(c.name)} <span class="badge badge-save">월 ~${num(c.saveMonthly)}회 절약</span></div>
+            <div class="routine-name">${esc(c.name)} <span class="badge badge-save">월 ~${num(c.saveMonthly).toLocaleString()}회 절약</span></div>
             <div class="routine-meta">${c.kind ? esc(c.kind) + " · " : ""}${esc(c.sched)} · 무게 ${num(c.weight, 1)}x</div>
             <div class="routine-tip">${esc(c.tip)}</div>
           </div>
@@ -517,8 +758,8 @@ function renderMine() {
     heavyEl.innerHTML = heavies.map(h => `
       <div class="routine-item" style="cursor:default;">
         <div class="routine-body">
-          <div class="routine-name">${esc(h.name)} <span class="badge badge-heavy">월 ${num(h.monthly_units)} 유닛</span></div>
-          <div class="routine-tip" style="background:var(--warn-soft);color:#78350f;">${esc(h.api_alt)}</div>
+          <div class="routine-name">${esc(h.name)} <span class="badge badge-heavy">월 ${num(h.monthly_units).toLocaleString()} 유닛</span></div>
+          <div class="routine-tip warn">${esc(h.api_alt)}</div>
           <div style="margin-top:6px;">
             <a href="prompt:${encodeURIComponent(promptSafe(h.name) + ' 루틴을 브라우저 대신 API·스크립트 방식으로 경량화해 주세요.')}" style="font-size:12px;font-weight:700;color:var(--accent);text-decoration:none;">이 루틴 API로 경량화 시키기 →</a>
           </div>
@@ -555,9 +796,13 @@ function renderHistory() {
   const h = STATE.history || { days: [], saved_30d: 0, ai_30d: 0 };
   const total30 = (h.saved_30d || 0) + (h.ai_30d || 0);
   const rate = total30 > 0 ? Math.round((h.saved_30d / total30) * 100) : 0;
-  document.getElementById("histSaved30").textContent = h.days && h.days.length ? h.saved_30d + "회" : "-";
-  document.getElementById("histAi30").textContent = h.days && h.days.length ? h.ai_30d + "회" : "-";
-  document.getElementById("histRate").textContent = h.days && h.days.length ? rate + "%" : "-";
+  if (h.days && h.days.length) {
+    animateNumber(document.getElementById("histSaved30"), h.saved_30d);
+    animateNumber(document.getElementById("histAi30"), h.ai_30d);
+    animateNumber(document.getElementById("histRate"), rate, "%");
+  } else {
+    ["histSaved30", "histAi30", "histRate"].forEach(id => { document.getElementById(id).textContent = "-"; });
+  }
 
   const chart = document.getElementById("chart7d");
   const days = h.days || [];
@@ -569,7 +814,7 @@ function renderHistory() {
     const grid0 = document.getElementById("hoursGrid");
     grid0.innerHTML = (tt0.hourly || []).map((cnt, hr) => {
       const cls = cnt === 0 ? "h-0" : cnt <= 2 ? "h-1" : cnt <= 4 ? "h-2" : "h-3";
-      return `<div class="h-cell ${cls}">${String(hr).padStart(2, "0")}시<br>${cnt}</div>`;
+      return `<div class="h-cell ${cls}">${String(hr).padStart(2, "0")}<b>${num(cnt)}</b></div>`;
     }).join("");
     const peaks0 = tt0.peaks || [];
     const adv0 = document.getElementById("peakAdvice");
@@ -600,7 +845,7 @@ function renderHistory() {
   grid.innerHTML = (tt.hourly || []).map((cnt, hr) => {
     const value = num(cnt);
     const cls = value === 0 ? "h-0" : value <= 2 ? "h-1" : value <= 4 ? "h-2" : "h-3";
-    return `<div class="h-cell ${cls}">${String(hr).padStart(2,"0")}시<br>${value}</div>`;
+    return `<div class="h-cell ${cls}">${String(hr).padStart(2,"0")}<b>${value}</b></div>`;
   }).join("") || "";
 
   const peaks = tt.peaks || [];
@@ -649,10 +894,10 @@ function renderSimulator() {
   const verdict = document.getElementById("simVerdict");
   if (afterRound <= budget) {
     verdict.style.color = "var(--accent)";
-    verdict.textContent = `✅ 일일 예산의 ${pct}% 사용 중 — 안정적으로 버팁니다.`;
+    verdict.textContent = `일일 예산의 ${pct}% 사용 중 — 안정적으로 버팁니다.`;
   } else {
     verdict.style.color = "var(--danger)";
-    verdict.textContent = `⚠️ 예산 초과 (${pct}%) — 아래 TOP 소비 루틴에 최적화를 체크해 보세요.`;
+    verdict.textContent = `예산 초과 (${pct}%) — 왼쪽에서 최적화할 루틴을 조정해 보세요.`;
   }
 
   const topEl = document.getElementById("simTopList");
@@ -666,7 +911,7 @@ function renderSimulator() {
         <input type="checkbox" ${ck ? "checked" : ""} ${canSave ? "" : "disabled"} />
         <div class="routine-body">
           <div class="routine-name">${esc(x.name)} ${tag}</div>
-          <div class="routine-meta">일 ${num(x.runs_per_day)}회 × 실측률 ${Math.round(num(x.exec_rate) * 100)}% = <b>${num(x.daily_units)} 유닛/일</b> ${canSave ? `(최적화 시 -${num(x.saved_units_if_opt)})` : ""}</div>
+          <div class="routine-meta">일 ${num(x.runs_per_day).toLocaleString()}회 × 실측률 ${Math.round(num(x.exec_rate) * 100)}% = <b>${num(x.daily_units).toLocaleString()} 유닛/일</b> ${canSave ? `(최적화 시 -${num(x.saved_units_if_opt).toLocaleString()})` : ""}</div>
         </div>
       </label>`;
   }).join("");
@@ -886,7 +1131,7 @@ function renderManualList() {
           <div class="routine-name">${esc(r.name)}${r.hasCheck ? ' <span class="badge badge-ok">check.sh</span>' : ''}</div>
           <div class="routine-meta">${esc(k.label)} · ${esc(p.label)}${Number.isFinite(r.hour) ? " · " + String(num(r.hour)).padStart(2, "0") + "시" : ""}</div>
         </div>
-        <button type="button" data-del="${i}" style="border:0;background:#fee2e2;color:#b91c1c;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:700;cursor:pointer;">삭제</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-del="${i}" aria-label="삭제">삭제</button>
       </div>`;
   }).join("");
   box.querySelectorAll("button[data-del]").forEach(btn => {
@@ -934,8 +1179,10 @@ function enableManualMode() {
   MANUAL = true;
   loadManual();
   document.getElementById("manualCard").classList.remove("hidden");
-  document.getElementById("summaryTitle").textContent = "📋 내 루틴 진단 요약";
-  document.getElementById("modeLabel").textContent = "직접 입력";
+  const badge = document.getElementById("modeLabel");
+  badge.classList.remove("live");
+  badge.classList.add("manual");
+  badge.innerHTML = '<span class="dot"></span>Manual Input';
   document.getElementById("mineDesc").textContent = "직접 입력한 루틴 기준 계산입니다. 루틴별 check.sh 도입 효과와 크레딧 소모를 아래에서 바로 확인하세요.";
   renderManualList();
   applyManualState();
@@ -973,6 +1220,13 @@ async function refreshLive() {
     return;
   }
 
+  const badge = document.getElementById("modeLabel");
+  if (badge) {
+    badge.classList.remove("manual");
+    badge.classList.add("live");
+    badge.innerHTML = '<span class="dot"></span>Live Scan';
+  }
+
   const total = num(data.total);
   const skipped = (data.scan.skipped || []).length;
   const parts = [`${data.scan.checked_at || "방금"} 기준으로 내 루틴 폴더를 자동 스캔했습니다.`];
@@ -993,6 +1247,7 @@ renderSimulator();
 renderPresets();
 updateGen();
 refreshLive();
+
 </script>
 </body>
 </html>
