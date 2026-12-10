@@ -508,8 +508,11 @@
         <div class="card-head">
           <h2 class="card-title"><span class="eyebrow">heavy routines</span>고비용 브라우저 → API</h2>
         </div>
-        <p class="hint" style="margin-bottom:10px;">브라우저를 매번 여는 루틴 중 API·스크립트로 바꿀 수 있는 항목입니다.</p>
+        <p class="hint" style="margin-bottom:10px;">브라우저를 매번 여는 루틴 중 API·스크립트로 바꿀 수 있는 항목입니다. 선택 후 아래 버튼을 누르세요.</p>
         <div id="heavyList" class="list"></div>
+        <div class="btn-row" id="heavyBtnRow">
+          <a class="btn btn-primary" id="applyHeavyLink" href="prompt:피클 루틴 크레딧 절약 진단기에서 선택한 고비용 루틴을 API·스크립트 방식으로 경량화해 주세요.">선택한 루틴 API로 경량화 시키기</a>
+        </div>
       </section>
     </div>
   </div>
@@ -594,8 +597,11 @@
         <div class="card-head">
           <h2 class="card-title"><span class="eyebrow">presets</span>원클릭 절약 프리셋</h2>
         </div>
-        <p class="hint" style="margin-bottom:10px;">검증된 4가지 무료 사전 체크 패턴입니다.</p>
+        <p class="hint" style="margin-bottom:10px;">검증된 4가지 무료 사전 체크 패턴입니다. 선택 후 아래 버튼을 누르세요.</p>
         <div id="presetList" class="list"></div>
+        <div class="btn-row">
+          <a class="btn btn-primary" id="applyPresetLink" href="prompt:피클 루틴 크레딧 절약 진단기에서 선택한 프리셋을 내 루틴에 적용해 주세요.">선택한 프리셋 바로 적용하기</a>
+        </div>
       </section>
 
       <section class="card">
@@ -646,6 +652,8 @@ const STATE = window.initialData || {
   simulator: { total_daily_units: 0, max_save_units: 0, top_consumers: [], all_items: [] }
 };
 const selectedIds = new Set();
+const selectedHeavyIds = new Set();
+const selectedPresetIdx = new Set();
 const simDisabledIds = new Set();
 let simSeeded = false;
 
@@ -752,19 +760,35 @@ function renderMine() {
 
   const heavyEl = document.getElementById("heavyList");
   const heavies = STATE.heavy || [];
+  const heavyBtnRow = document.getElementById("heavyBtnRow");
   if (!heavies.length) {
     heavyEl.innerHTML = `<div class="sub" style="margin:0;">API로 전환할 고비용 브라우저 루틴이 없어요.</div>`;
+    if (heavyBtnRow) heavyBtnRow.style.display = "none";
   } else {
-    heavyEl.innerHTML = heavies.map(h => `
-      <div class="routine-item" style="cursor:default;">
+    if (heavyBtnRow) heavyBtnRow.style.display = "";
+    heavyEl.innerHTML = heavies.map(h => {
+      const ck = selectedHeavyIds.has(h.id);
+      return `
+      <label class="routine-item ${ck ? "checked" : ""}" data-hid="${esc(h.id)}">
+        <input type="checkbox" ${ck ? "checked" : ""} />
         <div class="routine-body">
           <div class="routine-name">${esc(h.name)} <span class="badge badge-heavy">월 ${num(h.monthly_units).toLocaleString()} 유닛</span></div>
           <div class="routine-tip warn">${esc(h.api_alt)}</div>
-          <div style="margin-top:6px;">
-            <a href="prompt:${encodeURIComponent(promptSafe(h.name) + ' 루틴을 브라우저 대신 API·스크립트 방식으로 경량화해 주세요.')}" style="font-size:12px;font-weight:700;color:var(--accent);text-decoration:none;">이 루틴 API로 경량화 시키기 →</a>
-          </div>
         </div>
-      </div>`).join("");
+      </label>`;
+    }).join("");
+    heavyEl.querySelectorAll(".routine-item").forEach(el => {
+      el.querySelector("input").addEventListener("change", e => {
+        const id = el.dataset.hid;
+        if (e.target.checked) selectedHeavyIds.add(id);
+        else selectedHeavyIds.delete(id);
+        el.classList.toggle("checked", e.target.checked);
+        const pickedNames = heavies.filter(h => selectedHeavyIds.has(h.id)).map(h => promptSafe(h.name));
+        try { localStorage.setItem("picked_heavy", JSON.stringify(pickedNames)); } catch (err) {}
+        const hLink = document.getElementById("applyHeavyLink");
+        if (hLink) hLink.textContent = pickedNames.length ? `${pickedNames.length}개 루틴 API로 경량화 시키기` : "선택한 루틴 API로 경량화 시키기";
+      });
+    });
   }
 }
 
@@ -772,16 +796,15 @@ function updateApplyMineLink() {
   const cands = STATE.candidates || [];
   const picked = cands.filter(c => selectedIds.has(c.id));
   const names = picked.slice(0, 10).map(c => promptSafe(c.name));
+  try { localStorage.setItem("picked_candidates", JSON.stringify(names)); } catch (err) {}
   const link = document.getElementById("applyMineLink");
   const row = link.parentElement;
   if (row) row.style.display = cands.length ? "" : "none";
   if (!names.length) {
     link.textContent = "위에서 적용할 루틴을 선택해 주세요";
-    link.href = "prompt:내 루틴 중 크레딧 절약 효과가 가장 큰 3개부터 check.sh 무료 사전 체크를 적용해 주세요.";
   } else {
     const tot = picked.reduce((sum, c) => sum + num(c.saveMonthly), 0);
     link.textContent = `${names.length}개 적용하기 (월 약 ${tot}회 절약)`;
-    link.href = "prompt:" + encodeURIComponent(`다음 루틴들에 check.sh 무료 사전 조건 체크를 적용해서 변경 없을 때 AI 호출 없이 0원 스킵하게 만들어 줘: ${names.join(", ")}`);
   }
 }
 
@@ -953,16 +976,30 @@ function renderPresets() {
       prompt: "정리·미작성 리뷰 루틴에 대기열 0건이면 스킵하는 check.sh 프리셋을 적용해 줘."
     }
   ];
-  document.getElementById("presetList").innerHTML = presets.map(p => `
-    <div class="routine-item" style="cursor:default;">
+  const pListEl = document.getElementById("presetList");
+  pListEl.innerHTML = presets.map((p, idx) => {
+    const ck = selectedPresetIdx.has(idx);
+    return `
+    <label class="routine-item ${ck ? "checked" : ""}" data-pidx="${idx}">
+      <input type="checkbox" ${ck ? "checked" : ""} />
       <div class="routine-body">
         <div class="routine-name">${esc(p.title)}</div>
         <div class="routine-meta">${esc(p.desc)}</div>
-        <div style="margin-top:6px;">
-          <a href="prompt:${encodeURIComponent(p.prompt)}" style="font-size:12.5px;font-weight:700;color:var(--accent);text-decoration:none;">피클에 이 프리셋 적용하기 →</a>
-        </div>
       </div>
-    </div>`).join("");
+    </label>`;
+  }).join("");
+  pListEl.querySelectorAll(".routine-item").forEach(el => {
+    el.querySelector("input").addEventListener("change", e => {
+      const idx = Number(el.dataset.pidx);
+      if (e.target.checked) selectedPresetIdx.add(idx);
+      else selectedPresetIdx.delete(idx);
+      el.classList.toggle("checked", e.target.checked);
+      const pickedPrompts = presets.filter((_, i) => selectedPresetIdx.has(i)).map(p => p.prompt);
+      try { localStorage.setItem("picked_preset", JSON.stringify(pickedPrompts)); } catch (err) {}
+      const pLink = document.getElementById("applyPresetLink");
+      if (pLink) pLink.textContent = pickedPrompts.length ? `${pickedPrompts.length}개 프리셋 바로 적용하기` : "선택한 프리셋 바로 적용하기";
+    });
+  });
 }
 
 const TEMPLATES = {
@@ -979,7 +1016,7 @@ function updateGen() {
   const saveMo = Math.round(freq * 30 * 0.75);
   const text = `[크레딧 절약 최적화 요청]\n대상 루틴: "${name}"\n목표: 변경·신규 건이 없을 때 0원 스킵 (월 약 ${saveMo}회 절약 예상)\n적용 방법: ${TEMPLATES[type]}\n적용 후 scheduled-action check로 정상 동작까지 테스트해 줘.`;
   document.getElementById("promptOut").textContent = text;
-  document.getElementById("sendGenLink").href = "prompt:" + encodeURIComponent(text);
+  try { localStorage.setItem("custom_prompt", text); } catch (err) {}
 }
 ["rName", "rType", "rFreq"].forEach(id => {
   document.getElementById(id).addEventListener("input", updateGen);
