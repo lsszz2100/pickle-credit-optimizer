@@ -559,21 +559,21 @@
         <div class="card-head">
           <h2 class="card-title"><span class="eyebrow">last 7 days</span>무료 방어 히스토리</h2>
         </div>
-        <div class="kpi" style="border:0; background:transparent; grid-template-columns:repeat(3,minmax(0,1fr));">
-          <div class="cell" style="padding:0 10px 0 0; border-right:1px solid var(--border);">
+        <div class="kpi">
+          <div class="cell">
             <div class="label">30일 무료 방어</div>
-            <div class="value em" id="histSaved30" style="font-size:20px;">-</div>
+            <div class="value em" id="histSaved30">-</div>
           </div>
-          <div class="cell" style="padding:0 10px; border-right:1px solid var(--border);">
+          <div class="cell">
             <div class="label">30일 AI 실행</div>
-            <div class="value" id="histAi30" style="font-size:20px;">-</div>
+            <div class="value" id="histAi30">-</div>
           </div>
-          <div class="cell" style="padding:0 0 0 10px; border-right:0;">
+          <div class="cell">
             <div class="label">실측 방어율</div>
-            <div class="value bl" id="histRate" style="font-size:20px;">-</div>
+            <div class="value bl" id="histRate">-</div>
           </div>
         </div>
-        <div class="chart" id="chart7d"></div>
+        <div class="chart" id="chart7d" style="margin-top:14px;"></div>
         <div class="legend">
           <span><i style="background:var(--emerald);"></i>무료 방어(0원 스킵)</span>
           <span><i style="background:var(--border-strong);"></i>실제 AI 실행</span>
@@ -885,8 +885,8 @@ function renderHistory() {
   }
   const maxVal = Math.max(1, ...days.map(d => (d.ai || 0) + (d.saved || 0)));
   chart.innerHTML = days.map(d => {
-    const aiH = Math.round(((d.ai || 0) / maxVal) * 76);
-    const svH = Math.round(((d.saved || 0) / maxVal) * 76);
+    const aiH = d.ai > 0 ? Math.max(4, Math.round((d.ai / maxVal) * 102)) : 0;
+    const svH = d.saved > 0 ? Math.max(4, Math.round((d.saved / maxVal) * 102)) : 0;
     return `
       <div class="day-col">
         <div class="day-val">${d.saved > 0 ? "+" + d.saved : ""}</div>
