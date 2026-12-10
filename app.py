@@ -4,167 +4,401 @@
 사용자의 워크스페이스에 있는 scheduled-actions 폴더를 실시간으로 읽어
 "무료 사전 체크(check.sh)를 붙이면 크레딧을 아낄 수 있는 루틴"을 찾아 돌려준다.
 
-읽는 것: action.md 앞부분(YAML), meta.json, runs/ 폴더 이름(실행 시각), check.sh 존재 여부.
-읽지 않는 것: check.sh 내용, state/, logs — 즉 계정·토큰·개인 기록은 건드리지 않는다.
+읽는 것: action.md 앞부분(YAML) + 본문 길이, meta.json, runs/ 폴더 이름(실행 시각),
+        check.sh 존재 여부.
+읽지 않는 것: check.sh 내용, state/, 실행 로그 본문, 메일·계정·토큰.
+바깥으로 보내는 요청 없음 — 모든 계산은 이 앱 안에서 끝난다.
 
 환경변수
   CREDIT_ACTIONS_DIR  스캔할 폴더 (기본 /workspace/scheduled-actions)
   CREDIT_TZ_OFFSET    시간대 오프셋 (기본 9 = 한국시간)
+
+설계 원칙
+  · 어떤 입력이 와도 500으로 죽지 않는다 (루틴 하나가 깨져도 나머지는 계산).
+  · 폴더 밖으로 나가는 심볼릭 링크는 읽지 않는다.
+  · 스케줄은 dict 리스트·문자열·단일 문자열 어느 쪽이어도 해석한다.
 """
+from __future__ import annotations
+
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import yaml
 from flask import Flask, jsonify, send_from_directory
 
-app = Flask(__name__)
-
-ACTIONS_DIR = os.environ.get("CREDIT_ACTIONS_DIR") or "/workspace/scheduled-actions"
-TZ_OFFSET = float(os.environ.get("CREDIT_TZ_OFFSET", "9"))
-TZ = timezone(timedelta(hours=TZ_OFFSET))
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_ACTIONS_DIR = "/workspace/scheduled-actions"
 
 # 피클이 스스로 돌리는 시스템 폴더 — 진단 대상이 아니다.
 SYSTEM_FOLDERS = {"heartbeat", "explore-offer-review"}
 
-# 이미 필터가 붙은 루틴이 몇 개인지 세는 기준: check.sh 가 있으면 '사전 체크 ON'.
+MAX_ROUTINES = 500          # 비정상적으로 큰 폴더에서도 응답 시간을 지킨다
+MAX_RUN_ENTRIES = 4000      # runs/ 안 항목 상한
+MAX_TEXT_BYTES = 2 * 1024 * 1024
+MAX_META_BYTES = 1024 * 1024
 
 # ---------------------------------------------------------------------------
-# 1. action.md 파싱
+# 0. 설정
 # ---------------------------------------------------------------------------
 
 
-def parse_frontmatter(text):
-    """앞머리 --- ... --- 사이의 YAML과 본문을 나눈다."""
-    if not text.startswith("---"):
-        return {}, text
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        return {}, text
+def _tz_offset() -> float:
+    raw = os.environ.get("CREDIT_TZ_OFFSET", "9")
     try:
-        fm = yaml.safe_load(parts[1]) or {}
-    except Exception:
-        fm = {}
-    if not isinstance(fm, dict):
-        fm = {}
-    sched = fm.get("schedule") or []
-    if not isinstance(sched, list):
-        sched = [sched]
-    fm["schedule_list"] = sched
-    return fm, parts[2]
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 9.0
+    return max(-12.0, min(14.0, value))
 
 
-def runs_per_day(sched_list):
-    """스케줄 정의를 '하루 평균 실행 횟수'로 환산한다."""
-    total = 0.0
-    for item in sched_list:
-        if not isinstance(item, dict):
+TZ = timezone(timedelta(hours=_tz_offset()))
+
+
+def actions_dir() -> str:
+    return os.environ.get("CREDIT_ACTIONS_DIR") or DEFAULT_ACTIONS_DIR
+
+
+app = Flask(__name__)
+
+
+# ---------------------------------------------------------------------------
+# 1. 파일 읽기 (안전하게)
+# ---------------------------------------------------------------------------
+
+
+def _inside(root_real: str, path: str) -> bool:
+    """path 의 실제 경로가 root_real 안에 있는가 (심볼릭 링크 탈출 차단)."""
+    try:
+        real = os.path.realpath(path)
+        return os.path.commonpath([root_real, real]) == root_real
+    except (OSError, ValueError):
+        return False
+
+
+def _read_text(path: str, limit: int = MAX_TEXT_BYTES) -> str:
+    """UTF-8 → CP949 → 대체 문자 순으로 읽는다. 읽기 실패는 빈 문자열."""
+    if os.path.islink(path):
+        return ""
+    try:
+        with open(path, "rb") as fh:
+            blob = fh.read(limit)
+    except OSError:
+        return ""
+    for encoding in ("utf-8", "cp949", "euc-kr"):
+        try:
+            return blob.decode(encoding)
+        except UnicodeDecodeError:
             continue
-        rep = str(item.get("repeat", "")).strip().lower()
-        if rep == "daily":
-            total += 1.0
-        elif rep == "weekly":
-            wd = item.get("weekday")
-            if isinstance(wd, list):
-                cnt = len(wd) or 1
-            else:
-                cnt = len([x for x in str(wd or "").split(",") if x.strip()]) or 1
-            total += cnt / 7.0
-        elif rep == "interval":
-            val = str(item.get("every", "1h")).strip().lower()
-            if val.endswith("m"):
-                mins = max(1, int(re.sub(r"\D", "", val) or "60"))
-                total += 1440.0 / mins
-            elif val.endswith("h"):
-                hrs = max(1, int(re.sub(r"\D", "", val) or "1"))
-                total += 24.0 / hrs
-        elif rep == "once":
-            total += 1.0 / 30.0
-    return total
+    return blob.decode("utf-8", "replace")
 
 
-def fixed_hours(sched_list):
-    """고정 시각(daily/weekly) 루틴의 실행 시각을 뽑는다."""
+# ---------------------------------------------------------------------------
+# 2. 스케줄 해석 — dict 리스트 / 문자열 / 단일 문자열 모두
+# ---------------------------------------------------------------------------
+
+# repeat 값 동의어
+_DAILY = {"daily", "day", "매일", "하루"}
+_WEEKLY = {"weekly", "week", "주", "주간"}
+_INTERVAL = {"interval", "every", "반복", "간격"}
+_ONCE = {"once", "한번", "한 번", "단발"}
+
+_WEEKDAY_WORD_RE = re.compile(
+    r"\b(mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+    re.IGNORECASE,
+)
+_WEEKDAY_CJK = set("월화수목금토일")
+
+
+def _weekday_count(text) -> int:
+    """'mon,wed' / '[0, 2]' / '월수' / 'weekly mon,wed' → 요일 수(최소 1)."""
+    raw = str(text or "").strip()
+    low = re.sub(r"^(weekly|week|주간|주)\s*", "", raw.lower())
+    named = {m.group(1)[:3].lower() for m in _WEEKDAY_WORD_RE.finditer(low)}
+    cjk = {ch for ch in low if ch in _WEEKDAY_CJK}
+    numeric = set(re.findall(r"(?<![\d:])([0-6])(?![\d:])", low))
+    count = len(named) + len(cjk) + len(numeric)
+    return max(1, count)
+
+_TIME_RE = re.compile(r"(\d{1,2})\s*[:시]\s*(\d{2})?")
+_INTERVAL_RE = re.compile(r"(\d+)\s*(m|min|mins|minute|minutes|분|h|hr|hrs|hour|hours|시간|d|day|days|일)?")
+_DATE_RE = re.compile(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})")
+
+
+def _hours_from_text(text: str) -> list:
+    """'09:00', '9시 30분', '15:00:00', '09, 15:00' 에서 시(hour)를 뽑는다."""
     hours = []
-    for item in sched_list:
-        if not isinstance(item, dict):
-            continue
-        if str(item.get("repeat", "")).strip().lower() in ("daily", "weekly"):
-            m = re.search(r"(\d{1,2}):(\d{2})", str(item.get("at", "")))
-            if m:
-                hours.append(int(m.group(1)) % 24)
+    for match in _TIME_RE.finditer(text):
+        hour = int(match.group(1))
+        if 0 <= hour <= 23:
+            hours.append(hour)
     return hours
 
 
-def parse_iso_dt(val):
-    if not val:
-        return None
-    try:
-        return datetime.fromisoformat(str(val).replace("Z", "+00:00"))
-    except Exception:
-        return None
+def _interval_minutes(text: str) -> float:
+    """'30m' '2h' '90' '1d' → 분 단위."""
+    match = _INTERVAL_RE.search(text)
+    if not match:
+        return 60.0
+    value = float(match.group(1))
+    unit = (match.group(2) or "m").lower()
+    if unit.startswith("m") or unit in ("분",):
+        return value
+    if unit.startswith("h") or unit in ("시간",):
+        return value * 60
+    if unit.startswith("d") or unit in ("일",):
+        return value * 60 * 24
+    return value
 
 
-def parse_run_folder_dt(name):
-    # runs/ 폴더 이름: 20261209T225915Z
-    try:
-        return datetime.strptime(name, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-    except Exception:
-        return None
+def parse_schedule_entry(entry) -> dict:
+    """한 항목(dict 또는 문자열)을 {repeat, per_day, hours, date} 로 정규화."""
+    info = {"repeat": "unknown", "per_day": 0.0, "hours": [], "date": None}
+
+    if isinstance(entry, dict):
+        repeat_raw = str(entry.get("repeat") or entry.get("every_type") or "").strip().lower()
+        at_raw = entry.get("at") or entry.get("time") or entry.get("hour") or ""
+        hours = _hours_from_text(str(at_raw)) if not isinstance(at_raw, list) else [
+            h for item in at_raw for h in _hours_from_text(str(item))
+        ]
+
+        if repeat_raw in _INTERVAL:
+            info["repeat"] = "interval"
+            info["per_day"] = 1440.0 / max(1.0, _interval_minutes(str(entry.get("every") or entry.get("interval") or "1h")))
+        elif repeat_raw in _WEEKLY:
+            info["repeat"] = "weekly"
+            count = _weekday_count(entry.get("weekday") or entry.get("days") or entry.get("day") or "1")
+            info["per_day"] = count / 7.0
+        elif repeat_raw in _ONCE:
+            info["repeat"] = "once"
+            info["per_day"] = 1.0 / 30.0
+            match = _DATE_RE.search(str(entry.get("date") or entry.get("on") or entry.get("at") or ""))
+            if match:
+                info["date"] = match.group(0)
+        elif repeat_raw in _DAILY:
+            info["repeat"] = "daily"
+            info["per_day"] = 1.0
+        else:
+            # repeat 키가 없거나 낯선 값 → 다른 단서로 추정
+            if entry.get("every"):
+                info["repeat"] = "interval"
+                info["per_day"] = 1440.0 / max(1.0, _interval_minutes(str(entry.get("every"))))
+            elif entry.get("weekday") or entry.get("days"):
+                info["repeat"] = "weekly"
+                info["per_day"] = _weekday_count(entry.get("weekday") or entry.get("days")) / 7.0
+            elif entry.get("date"):
+                info["repeat"] = "once"
+                info["per_day"] = 1.0 / 30.0
+            else:
+                info["repeat"] = "daily"
+                info["per_day"] = 1.0
+            hours = hours or _hours_from_text(str(at_raw))
+        info["hours"] = hours
+        return info
+
+    # 문자열 형태
+    text = str(entry or "").strip().lower()
+    if not text:
+        return info
+    hours = _hours_from_text(text)
+    info["hours"] = hours
+
+    if text.startswith(("every", "매", "interval", "repeat every")) or " every " in f" {text} ":
+        info["repeat"] = "interval"
+        tail = text.split("every", 1)[1] if "every" in text else text
+        info["per_day"] = 1440.0 / max(1.0, _interval_minutes(tail))
+        return info
+    if text.startswith(("weekly", "주", "week")):
+        info["repeat"] = "weekly"
+        day_part = re.sub(r"\d{1,2}\s*[:시].*$", "", text)
+        info["per_day"] = _weekday_count(day_part) / 7.0
+        return info
+    if text.startswith(("once", "한번", "한 번", "단발")):
+        info["repeat"] = "once"
+        info["per_day"] = 1.0 / 30.0
+        match = _DATE_RE.search(text)
+        if match:
+            info["date"] = match.group(0)
+        return info
+    if text.startswith(("daily", "매일", "day")):
+        info["repeat"] = "daily"
+        info["per_day"] = 1.0
+        return info
+
+    # 숫자만 있으면 분 간격으로 본다 (예: "30")
+    if re.fullmatch(r"\d+", text):
+        info["repeat"] = "interval"
+        info["per_day"] = 1440.0 / max(1.0, float(text))
+        return info
+
+    info["repeat"] = "unknown"
+    return info
+
+
+def normalize_schedule(raw) -> dict:
+    """frontmatter 의 schedule(어떤 형태든) → 합산된 스케줄 정보."""
+    if raw is None:
+        entries = []
+    elif isinstance(raw, list):
+        entries = raw
+    elif isinstance(raw, (str, int, float)):
+        entries = [raw]
+    elif isinstance(raw, dict):
+        # {"daily": ["09:00"]} 같은 형태도 허용
+        if any(key.lower() in _DAILY | _WEEKLY | _INTERVAL | _ONCE for key in raw.keys()):
+            entries = []
+            for key, value in raw.items():
+                repeat = str(key).lower()
+                if isinstance(value, list):
+                    for item in value:
+                        entries.append({"repeat": repeat, "at": item})
+                else:
+                    entries.append({"repeat": repeat, "at": value})
+        else:
+            entries = [raw]
+    else:
+        entries = []
+
+    per_day = 0.0
+    hours = []
+    repeats = []
+    once_dates = []
+    for entry in entries[:20]:            # 한 루틴에 스케줄 항목이 20개를 넘는 경우는 없다
+        try:
+            info = parse_schedule_entry(entry)
+        except Exception:
+            continue
+        per_day += max(0.0, float(info.get("per_day") or 0.0))
+        hours.extend(info.get("hours") or [])
+        if info.get("repeat") != "unknown":
+            repeats.append(info["repeat"])
+        if info.get("date"):
+            once_dates.append(info["date"])
+
+    per_day = min(per_day, 1440.0)        # 1분 간격보다 촘촘할 수는 없다
+    return {
+        "entries": len(entries),
+        "per_day": per_day,
+        "hours": sorted({h for h in hours if 0 <= h <= 23}),
+        "repeats": repeats,
+        "ok": bool(repeats) and per_day > 0,
+        "once_dates": once_dates,
+    }
 
 
 # ---------------------------------------------------------------------------
-# 2. 루틴 성격 분류 — '무엇을 하는 루틴인가'를 제목·폴더·본문에서 읽는다
+# 3. 루틴 성격 분류 (한국어 + 영어)
 # ---------------------------------------------------------------------------
 
-MAIL_KW = ["회신", "답장", "메일", "메일함", "수신", "inbox", "reply", "메일감시"]
-WATCH_KW = [
-    "공고", "공지", "모집", "정책", "이벤트", "가격", "재고", "품절",
-    "빈자리", "취소표", "예약", "채용", "분쟁", "알림", "변동", "감시",
+MAIL_KW = [
+    r"회신", r"답장", r"메일", r"메일함", r"수신", r"받은편지",
+    r"\bmail", r"\bemail", r"\bgmail\b", r"\boutlook\b", r"\bimap\b",
+    r"\binbox\b", r"\breply\b", r"\bunread\b",
 ]
-COLLECT_KW = ["수집", "스크랩", "크롤", "rss", "뉴스레터", "채널", "자료", "링크 모음", "아카이브"]
-SYNC_KW = ["동기화", "백업", "미러", "sync", "커밋"]
-QUEUE_KW = ["정리", "대기열", "미작성", "잔여", "재시도", "급한", "할일", "할 일", "미처리", "리뷰"]
+COLLECT_KW = [
+    r"수집", r"스크랩", r"크롤", r"뉴스레터", r"아카이브", r"피드",
+    r"\brss\b", r"\bcollect", r"\bscrap", r"\bcrawl", r"\bdigest\b", r"\bfeed\b",
+]
+SYNC_KW = [
+    r"동기화", r"백업", r"미러",
+    r"\bsync\b", r"\bbackup\b", r"\bgit\b", r"\bcommit\b", r"\bpush\b", r"\bpull\b", r"\bmirror\b",
+]
+QUEUE_KW = [
+    r"정리", r"대기열", r"미작성", r"잔여", r"재시도", r"미처리", r"리뷰", r"할\s*일", r"큐",
+    r"\bqueue\b", r"\bcleanup\b", r"\bclean\b", r"\btodo\b", r"\bto-do\b", r"\bretry\b", r"\breview\b", r"\bbacklog\b",
+]
+WATCH_KW = [
+    r"공고", r"공지", r"모집", r"정책", r"이벤트", r"가격", r"재고", r"품절", r"빈자리",
+    r"취소표", r"예약", r"채용", r"분쟁", r"알림", r"변동", r"감시", r"확인",
+    r"지원금", r"바우처", r"공모", r"지원사업", r"앰배서더", r"나라장터", r"퀴즈",
+    r"\bmonitor", r"\bwatch", r"\bcheck\b", r"\bscrape", r"\bcrawl", r"\btrack\b",
+    r"\bprice\b", r"\bstock\b", r"\bnotice\b", r"\balert\b",
+]
 PRODUCE_KW = [
-    "발행", "업로드", "게시", "작성", "제작", "편집", "촬영", "응모", "초대",
-    "선플", "홍보", "스톡", "브리핑", "리포트", "보고", "번역", "요약",
+    r"발행", r"업로드", r"게시", r"작성", r"제작", r"편집", r"촬영", r"응모", r"초대", r"1촌",
+    r"선플", r"홍보", r"스톡", r"브리핑", r"리포트", r"번역", r"소진", r"서브계정", r"서치콘솔",
+    r"후기[\s-]?홍보", r"리뷰\s*작성", r"등록", r"제출",
+    r"\bpublish", r"\bpost\b", r"\bupload\b", r"\bwrite\b", r"\bedit\b", r"\brender\b", r"\bgenerate\b",
 ]
 BROWSER_KW = [
-    "browser_", "브라우저", "playwright", "클릭", "로그인", "스크린샷",
-    "업로드", "콘솔", "admob", "play console", "캡차", "버튼", "웹뷰",
+    r"browser_", r"브라우저", r"playwright", r"클릭", r"로그인", r"스크린샷", r"콘솔", r"업로드",
+    r"admob", r"play console", r"캡차", r"버튼", r"셀레니움", r"웹뷰", r"studio",
+    r"\bclick\b", r"\bscreenshot", r"\bconsole\b", r"\bheadless\b", r"\bbrowser\b", r"\bselenium\b",
 ]
-API_KW = ["gog ", "gh ", "curl ", "api", "python3", "wp-json", "rest", "readonly", "rss"]
+API_KW = [
+    r"gog\s", r"gh\s", r"curl\s", r"\bapi\b", r"python3", r"wp-json", r"\brest\b",
+    r"\brss\b", r"readonly", r"\bcli\b", r"\bwebhook\b",
+]
+
+_CATEGORIES = [
+    ("메일 감시", MAIL_KW, 0.75,
+     "읽기 전용 메일 검색으로 직전 확인 이후 새 수신이 0건이면 exit 1 — AI를 깨우지 않고 0원으로 넘깁니다."),
+    ("수집", COLLECT_KW, 0.75,
+     "마지막 수집 ID·타임스탬프를 state에 두고 새 글이 없으면 exit 1 — 수집기가 조용히 잠듭니다."),
+    ("동기화", SYNC_KW, 0.75,
+     "원격 커밋 해시나 파일 수정 시각이 직전과 같으면 exit 1 — 바뀐 게 없으면 실행 자체를 열지 않습니다."),
+    ("공고·페이지 감시", WATCH_KW, 0.70,
+     "대상 페이지 해시(또는 목록 건수)를 직전 값과 비교해 같으면 exit 1 — 페이지가 그대로면 0원입니다."),
+    ("정리·대기열", QUEUE_KW, 0.70,
+     "처리할 대상(미작성·대기 파일)이 0건이면 exit 1 — 큐가 비면 브라우저도 열지 않습니다."),
+]
 
 
-def classify(title, folder, body):
-    """(성격, 사전 체크 추천 가능?, 절약률, 처방 문구) 를 돌려준다."""
-    low = f"{title} {folder}\n{body}".lower()
+def _compile(patterns):
+    return [re.compile(p, re.IGNORECASE) for p in patterns]
 
-    if any(k in low for k in PRODUCE_KW):
+
+_CATEGORIES_C = [(name, _compile(kws), ratio, tip) for name, kws, ratio, tip in _CATEGORIES]
+_PRODUCE_C = _compile(PRODUCE_KW)
+_BROWSER_C = _compile(BROWSER_KW)
+_API_C = _compile(API_KW)
+
+# 제목만으로 성격이 안 밝혀질 때 본문에서 찾는 '대상이 분명한' 단서만.
+# ("확인"·"메일"·"감시" 같은 흔한 단어는 본문에 넣지 않는다 — 거의 모든 루틴에 나온다)
+BODY_HINTS = [
+    ("메일 감시", [r"회신", r"답장", r"메일함", r"받은편지", r"\binbox\b", r"\breply\b"], 0.75,
+     "읽기 전용 메일 검색으로 직전 확인 이후 새 수신이 0건이면 exit 1 — AI를 깨우지 않고 0원으로 넘깁니다."),
+    ("수집", [r"수집", r"스크랩", r"\brss\b", r"\bcrawl\b", r"\bdigest\b", r"\bfeed\b"], 0.75,
+     "마지막 수집 ID·타임스탬프를 state에 두고 새 글이 없으면 exit 1 — 수집기가 조용히 잠듭니다."),
+    ("동기화", [r"동기화", r"백업", r"\bsync\b", r"\bbackup\b", r"\bcommit\b"], 0.75,
+     "원격 커밋 해시나 파일 수정 시각이 직전과 같으면 exit 1 — 바뀐 게 없으면 실행 자체를 열지 않습니다."),
+    ("정리·대기열", [r"대기열", r"미작성", r"\bqueue\b", r"\bbacklog\b", r"\btodo\b", r"\bcleanup\b"], 0.70,
+     "처리할 대상(미작성·대기 파일)이 0건이면 exit 1 — 큐가 비면 브라우저도 열지 않습니다."),
+]
+_BODY_HINTS_C = [(name, _compile(p), ratio, tip) for name, p, ratio, tip in BODY_HINTS]
+
+
+def _count(patterns, text: str) -> int:
+    return sum(1 for pattern in patterns if pattern.search(text))
+
+
+def classify(title: str, folder: str, body: str) -> tuple:
+    """(성격, 사전 체크 추천 가능?, 절약률, 처방 문구)
+
+    판단은 제목·폴더를 먼저 본다. 본문은 제목만으로 애매할 때만 보조로 쓴다.
+    (본문에는 "보고한다" 같은 문장이 흔해서 제목보다 신뢰도가 낮다.)
+    """
+    head = f"{title} {folder}".lower()
+    if _count(_PRODUCE_C, head) > 0:
         return "생성·발행", False, 0.0, ""
-    for kind, kws, ratio, tip in (
-        ("메일 감시", MAIL_KW, 0.75,
-         "읽기 전용 메일 검색으로 직전 확인 이후 새 수신이 0건이면 exit 1 — AI를 깨우지 않고 0원으로 넘깁니다."),
-        ("수집", COLLECT_KW, 0.75,
-         "마지막 수집 ID·타임스탬프를 state에 두고 새 글이 없으면 exit 1 — 수집기가 조용히 잠듭니다."),
-        ("동기화", SYNC_KW, 0.75,
-         "원격 커밋 해시나 파일 수정 시각이 직전과 같으면 exit 1 — 바뀐 게 없으면 실행 자체를 열지 않습니다."),
-        ("공고·페이지 감시", WATCH_KW, 0.7,
-         "대상 페이지 해시(또는 목록 건수)를 직전 값과 비교해 같으면 exit 1 — 페이지가 그대로면 0원입니다."),
-        ("정리·대기열", QUEUE_KW, 0.7,
-         "처리할 대상(미작성·대기 파일)이 0건이면 exit 1 — 큐가 비면 브라우저도 열지 않습니다."),
-    ):
-        if any(k in low for k in kws):
-            return kind, True, ratio, tip
+    for name, patterns, ratio, tip in _CATEGORIES_C:
+        if _count(patterns, head) > 0:
+            return name, True, ratio, tip
+
+    low = f"{title} {folder}\n{body}".lower()
+    for name, patterns, ratio, tip in _BODY_HINTS_C:
+        if _count(patterns, low) > 0:
+            return name, True, ratio, tip
     return "일반", False, 0.0, ""
 
 
-def work_weight(title, folder, body):
-    """한 번 실행할 때 드는 무게(상대 유닛). 브라우저 > API > 텍스트."""
+def work_weight(title: str, folder: str, body: str) -> tuple:
+    """한 번 실행할 때 드는 상대 무게. 브라우저(5x) > API·긴 작업(2.5x) > 텍스트(1x)."""
     low = f"{title} {folder}\n{body}".lower()
-    browser_hits = sum(1 for k in BROWSER_KW if k in low)
-    api_hits = sum(1 for k in API_KW if k in low)
+    browser_hits = _count(_BROWSER_C, low)
+    api_hits = _count(_API_C, low)
+
     if browser_hits >= 2:
         weight, tier = 5.0, "heavy"
     elif api_hits >= 1 or len(body) > 1200:
@@ -188,110 +422,242 @@ def work_weight(title, folder, body):
 
 
 # ---------------------------------------------------------------------------
-# 3. 스캔
+# 4. frontmatter / 메타 읽기
 # ---------------------------------------------------------------------------
 
 
-def api_load():
-    now_utc = datetime.now(timezone.utc)
-    now_local = now_utc.astimezone(TZ)
-    seven_days_ago = now_utc - timedelta(days=7)
+def parse_frontmatter(text: str) -> dict:
+    """'---' 블록의 YAML을 읽는다. 깨져 있어도 예외 없이 dict를 돌려준다."""
+    result = {"title": "", "schedule_raw": None, "state": "", "body": text, "parse_ok": False}
+    if not text.startswith("---"):
+        return result
+    parts = text.split("---", 2)
+    if len(parts) < 3:
+        return result
+    head, body = parts[1], parts[2]
+    result["body"] = body
 
-    day_keys = [(now_local - timedelta(days=i)).strftime("%m-%d") for i in range(6, -1, -1)]
-    daily_ai = {k: 0 for k in day_keys}
-    daily_saved = {k: 0 for k in day_keys}
-    hourly_load = [0] * 24
+    data = None
+    try:
+        data = yaml.safe_load(head)
+    except Exception:
+        data = None
+
+    if not isinstance(data, dict):
+        # YAML이 깨진 경우: 필요한 두 줄만 정규식으로 줍는다.
+        title_match = re.search(r"^\s*title\s*:\s*(.+)$", head, re.MULTILINE)
+        if title_match:
+            result["title"] = title_match.group(1).strip().strip('"').strip("'")
+        sched_lines = re.findall(r"^\s*-\s*(.+)$", head, re.MULTILINE)
+        if sched_lines:
+            result["schedule_raw"] = [line.strip().strip('"').strip("'") for line in sched_lines]
+        state_match = re.search(r"^\s*state\s*:\s*(.+)$", head, re.MULTILINE)
+        if state_match:
+            result["state"] = state_match.group(1).strip().strip('"').strip("'")
+        return result
+
+    result["parse_ok"] = True
+    result["title"] = str(data.get("title") or "").strip()
+    result["state"] = str(data.get("state") or "").strip().lower()
+    schedule = data.get("schedule")
+    if schedule is None:
+        # schedule 키 없이 at/every/weekday/date만 있는 경우도 받아 준다.
+        leftovers = {k: data.get(k) for k in ("at", "every", "weekday", "days", "date", "time") if data.get(k)}
+        schedule = leftovers or None
+    result["schedule_raw"] = schedule
+    return result
+
+
+def read_meta(path: str) -> dict:
+    raw = _read_text(path, MAX_META_BYTES)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def parse_iso_dt(value):
+    if not value:
+        return None
+    text = str(value).strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(text)
+    except Exception:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def parse_run_folder(name: str):
+    """runs/20261209T225915Z → datetime(UTC). 다른 이름은 None."""
+    match = re.fullmatch(r"(\d{8})T(\d{6})Z?", name)
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(1) + match.group(2), "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# 5. 스캔
+# ---------------------------------------------------------------------------
+
+
+def list_routine_folders(root: str) -> list:
+    """스캔 대상 폴더 이름 목록 (심볼릭 링크·시스템 폴더 제외)."""
+    root_real = os.path.realpath(root)
+    names = []
+    try:
+        entries = sorted(os.listdir(root))
+    except OSError:
+        return []
+    for name in entries:
+        if name in SYSTEM_FOLDERS or name.startswith("."):
+            continue
+        path = os.path.join(root, name)
+        if os.path.islink(path) or not os.path.isdir(path):
+            continue
+        if not _inside(root_real, path):
+            continue
+        names.append(name)
+        if len(names) >= MAX_ROUTINES:
+            break
+    return names
+
+
+def scan_routine(path: str) -> dict:
+    """루틴 하나를 분석. 실패하면 예외를 올리고 호출 쪽에서 건너뛴다."""
+    action_md = os.path.join(path, "action.md")
+    if not os.path.isfile(action_md) or os.path.islink(action_md):
+        return {"skip": "no-action"}
+    text = _read_text(action_md)
+    fm = parse_frontmatter(text) if text else {"title": "", "schedule_raw": None, "state": "", "body": "", "parse_ok": False}
+
+    meta = read_meta(os.path.join(path, "meta.json"))
+    state = (fm.get("state") or str(meta.get("state") or "")).strip().lower()
+    if state in ("paused", "disabled", "stopped", "inactive"):
+        return {"skip": "paused"}
+
+    folder = os.path.basename(path)
+    title = str(fm.get("title") or "").strip() or folder
+    schedule = normalize_schedule(fm.get("schedule_raw"))
+
+    reg = parse_iso_dt(meta.get("registered_at")) or parse_iso_dt(meta.get("created_at"))
+    runs_dir = os.path.join(path, "runs")
+    run_dts = []
+    if os.path.isdir(runs_dir) and not os.path.islink(runs_dir):
+        try:
+            run_names = os.listdir(runs_dir)[:MAX_RUN_ENTRIES]
+        except OSError:
+            run_names = []
+        for name in run_names:
+            dt = parse_run_folder(name)
+            if dt:
+                run_dts.append(dt)
+    has_check = os.path.exists(os.path.join(path, "check.sh"))
+
+    return {
+        "skip": None,
+        "folder": folder,
+        "title": title,
+        "body": fm.get("body") or "",
+        "per_day": schedule["per_day"],
+        "hours": schedule["hours"],
+        "schedule_ok": schedule["ok"],
+        "reg": reg,
+        "run_dts": run_dts,
+        "has_check": has_check,
+    }
+
+
+def api_load(now=None, root=None) -> dict:
+    now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
+    now_local = now_utc.astimezone(TZ)
+    today = now_local.date()
+
+    days = [today - timedelta(days=i) for i in range(6, -1, -1)]
+    day_keys = [d.strftime("%m-%d") for d in days]
+    daily_ai = {key: 0 for key in day_keys}
+    daily_saved = {key: 0 for key in day_keys}
+    key_by_date = {d.isoformat(): d.strftime("%m-%d") for d in days}
+
+    hourly = [0] * 24
     hourly_names = [[] for _ in range(24)]
 
-    total_active = optimized = always_count = 0
-    total_saved_30d = total_ai_30d = 0
-    candidates, heavy, sim_items = [], [], []
+    total = optimized = always = 0
+    saved_30d = ai_30d = 0
+    candidates, heavy, items, skipped = [], [], [], []
 
-    scan_ok = os.path.isdir(ACTIONS_DIR)
-    if scan_ok:
-        folders = [f for f in sorted(os.listdir(ACTIONS_DIR))
-                   if os.path.isdir(os.path.join(ACTIONS_DIR, f)) and f not in SYSTEM_FOLDERS]
-    else:
-        folders = []
+    root = root or actions_dir()
+    root_ok = os.path.isdir(root)
+    folders = list_routine_folders(root) if root_ok else []
 
     for folder in folders:
-        path = os.path.join(ACTIONS_DIR, folder)
-        action_md = os.path.join(path, "action.md")
-        if not os.path.exists(action_md):
-            continue
+        path = os.path.join(root, folder)
         try:
-            with open(action_md, "r", encoding="utf-8") as fh:
-                text = fh.read()
+            info = scan_routine(path)
         except Exception:
+            skipped.append({"name": folder, "reason": "읽지 못함"})
+            continue
+        if info.get("skip") == "paused":
+            skipped.append({"name": folder, "reason": "일시정지"})
+            continue
+        if info.get("skip") == "no-action":
+            skipped.append({"name": folder, "reason": "action.md 없음"})
             continue
 
-        fm, body = parse_frontmatter(text)
-        meta = {}
-        meta_path = os.path.join(path, "meta.json")
-        if os.path.exists(meta_path):
-            try:
-                with open(meta_path, "r", encoding="utf-8") as fh:
-                    meta = json.load(fh)
-            except Exception:
-                meta = {}
-        if str(meta.get("state", "")).lower() == "paused":
-            continue
+        total += 1
+        title = info["title"]
+        per_day = float(info["per_day"] or 0.0)
+        monthly = max(1, round(per_day * 30)) if per_day > 0 else 0
+        reg = info["reg"] or (now_utc - timedelta(days=7))
+        days_active = max(1.0, min(30.0, (now_utc - reg).total_seconds() / 86400.0))
 
-        total_active += 1
-        title = str(fm.get("title") or folder)
-        sched = fm.get("schedule_list") or []
-        per_day = runs_per_day(sched)
-        monthly = max(1, round(per_day * 30))
-
-        reg_dt = parse_iso_dt(meta.get("registered_at")) or parse_iso_dt(meta.get("created_at"))
-        reg_dt = reg_dt or (now_utc - timedelta(days=7))
-
-        runs_dir = os.path.join(path, "runs")
-        run_dts = []
-        if os.path.isdir(runs_dir):
-            for name in os.listdir(runs_dir):
-                dt = parse_run_folder_dt(name)
-                if dt:
-                    run_dts.append(dt)
+        run_dts = info["run_dts"]
         runs_total = len(run_dts)
-        runs_7d = [dt for dt in run_dts if dt >= seven_days_ago]
+        recent = [dt for dt in run_dts if dt >= now_utc - timedelta(days=7)]
+        runs_by_date = {}
+        for dt in recent:
+            key = dt.astimezone(TZ).date().isoformat()
+            if key in key_by_date:
+                daily_ai[key_by_date[key]] += 1
+                runs_by_date[key] = runs_by_date.get(key, 0) + 1
 
-        runs_by_day = {}
-        for dt in runs_7d:
-            key = dt.astimezone(TZ).strftime("%m-%d")
-            if key in daily_ai:
-                daily_ai[key] += 1
-                runs_by_day[key] = runs_by_day.get(key, 0) + 1
+        has_check = info["has_check"]
+        kind, is_cand, ratio, tip = classify(title, folder, info["body"])
+        weight, tier, api_alt = work_weight(title, folder, info["body"])
 
-        has_check = os.path.exists(os.path.join(path, "check.sh"))
-        kind, is_cand, ratio, tip = classify(title, folder, body)
-        weight, tier, api_alt = work_weight(title, folder, body)
-
-        days_active = max(1.0, min(30.0, (now_utc - reg_dt).total_seconds() / 86400.0))
         theo_7d = per_day * min(7.0, days_active)
         theo_30d = per_day * days_active
-
         if has_check:
             optimized += 1
-            if theo_7d >= 1.0:
-                exec_rate = min(1.0, len(runs_7d) / theo_7d)
-            elif theo_30d >= 1.0:
-                exec_rate = min(1.0, runs_total / theo_30d)
+            if theo_7d >= 0.5:
+                exec_rate = len(recent) / theo_7d
+            elif theo_30d >= 0.5:
+                exec_rate = runs_total / theo_30d
             else:
                 exec_rate = 0.25
-            for key in day_keys:
-                month, day = (int(x) for x in key.split("-"))
-                day_dt = now_local.replace(month=month, day=day, hour=23, minute=59, second=0, microsecond=0)
-                if day_dt >= reg_dt.astimezone(TZ):
-                    daily_saved[key] += max(0, round(per_day - runs_by_day.get(key, 0)))
-            total_saved_30d += max(0, round(theo_30d - runs_total))
+            exec_rate = max(0.0, min(1.0, exec_rate))
+
+            reg_date = reg.astimezone(TZ).date()
+            for day in days:
+                if day < reg_date:
+                    continue                     # 등록 전 날짜는 계산에서 뺀다
+                actual = runs_by_date.get(day.isoformat(), 0)
+                daily_saved[day.strftime("%m-%d")] += max(0, round(per_day - actual))
+            saved_30d += max(0, round(theo_30d - runs_total))
         else:
-            exec_rate = 1.0
+            exec_rate = 1.0 if per_day > 0 else 0.0
 
-        total_ai_30d += runs_total
+        ai_30d += runs_total
 
-        for hour in fixed_hours(sched):
-            hourly_load[hour] += 1
+        for hour in info["hours"]:
+            hourly[hour] += 1
             if len(hourly_names[hour]) < 6:
                 hourly_names[hour].append(title)
 
@@ -299,13 +665,14 @@ def api_load():
             heavy.append({
                 "id": folder,
                 "name": title,
+                "kind": kind,
                 "runs_per_day": round(per_day, 2),
                 "weight": weight,
                 "monthly_units": round(per_day * 30 * exec_rate * weight, 1),
                 "api_alt": api_alt,
             })
 
-        if not has_check and is_cand:
+        if not has_check and is_cand and per_day > 0:
             candidates.append({
                 "id": folder,
                 "name": title,
@@ -316,12 +683,13 @@ def api_load():
                 "weight": weight,
             })
         elif not has_check:
-            always_count += 1
+            always += 1
 
         eff_daily = per_day * exec_rate
         potential_rate = 0.25 if (not has_check and is_cand) else exec_rate
         potential_weight = 1.5 if (tier == "heavy" and api_alt) else weight
-        sim_items.append({
+        daily_units = eff_daily * weight
+        items.append({
             "id": folder,
             "name": title,
             "kind": kind,
@@ -331,69 +699,95 @@ def api_load():
             "weight": weight,
             "runs_per_day": round(per_day, 2),
             "exec_rate": round(exec_rate, 3),
-            "daily_units": round(eff_daily * weight, 2),
-            "saved_units_if_opt": round(eff_daily * weight - (per_day * potential_rate * potential_weight), 2),
+            "daily_units": round(daily_units, 2),
+            "saved_units_if_opt": round(daily_units - (per_day * potential_rate * potential_weight), 2),
+            "schedule_ok": info["schedule_ok"],
         })
 
-    candidates.sort(key=lambda x: (-x["saveMonthly"], x["name"]))
+    candidates.sort(key=lambda x: (-x["saveMonthly"] * x["weight"], x["name"]))
     heavy.sort(key=lambda x: (-x["monthly_units"], x["name"]))
-    sim_items.sort(key=lambda x: (-x["daily_units"], x["name"]))
+    items.sort(key=lambda x: (-x["daily_units"], x["name"]))
 
     peaks = sorted(
-        [{"hour": h, "count": hourly_load[h], "names": hourly_names[h]} for h in range(24)
-         if hourly_load[h] > 0],
+        ({"hour": h, "count": hourly[h], "names": hourly_names[h]} for h in range(24) if hourly[h] > 0),
         key=lambda x: (-x["count"], x["hour"]),
     )[:3]
-    quiet = [h for h in range(6, 22) if hourly_load[h] == 0][:5]
+    quiet = [h for h in range(6, 22) if hourly[h] == 0][:5]
 
     return {
         "scan": {
-            "dir": ACTIONS_DIR,
-            "ok": scan_ok,
-            "checked_at": now_local.strftime("%Y-%m-%d %H:%M"),
+            "dir": root,
+            "ok": root_ok,
             "mode": "live",
+            "checked_at": now_local.strftime("%Y-%m-%d %H:%M"),
+            "routines": total,
+            "skipped": skipped[:10],
         },
-        "total": total_active,
+        "total": total,
         "optimized": optimized,
         "candidates": candidates,
-        "always_count": always_count,
+        "always_count": always,
         "history": {
-            "days": [{"day": k, "ai": daily_ai[k], "saved": daily_saved[k]} for k in day_keys],
-            "saved_30d": total_saved_30d,
-            "ai_30d": total_ai_30d,
+            "days": [{"day": key, "ai": daily_ai[key], "saved": daily_saved[key]} for key in day_keys],
+            "saved_30d": saved_30d,
+            "ai_30d": ai_30d,
         },
-        "timetable": {"hourly": hourly_load, "peaks": peaks, "quiet_hours": quiet},
+        "timetable": {"hourly": hourly, "peaks": peaks, "quiet_hours": quiet},
         "heavy": heavy,
         "simulator": {
-            "total_daily_units": round(sum(x["daily_units"] for x in sim_items), 1),
-            "max_save_units": round(sum(max(0.0, x["saved_units_if_opt"]) for x in sim_items), 1),
-            "all_items": sim_items,
+            "total_daily_units": round(sum(x["daily_units"] for x in items), 1),
+            "max_save_units": round(sum(max(0.0, x["saved_units_if_opt"]) for x in items), 1),
+            "all_items": items,
         },
     }
+
+
+def empty_payload(root=None, error: bool = False) -> dict:
+    root = root or actions_dir()
+    return {
+        "scan": {
+            "dir": root,
+            "ok": False if error else os.path.isdir(root),
+            "mode": "live",
+            "checked_at": datetime.now(timezone.utc).astimezone(TZ).strftime("%Y-%m-%d %H:%M"),
+            "routines": 0,
+            "skipped": [],
+        },
+        "total": 0,
+        "optimized": 0,
+        "candidates": [],
+        "always_count": 0,
+        "history": {"days": [], "saved_30d": 0, "ai_30d": 0},
+        "timetable": {"hourly": [0] * 24, "peaks": [], "quiet_hours": []},
+        "heavy": [],
+        "simulator": {"total_daily_units": 0, "max_save_units": 0, "all_items": []},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 6. 라우트
+# ---------------------------------------------------------------------------
 
 
 @app.get("/api/load")
 def api_load_route():
     try:
         return jsonify(api_load())
-    except Exception as exc:  # 화면이 빈손으로 멈추지 않게
-        return jsonify({"scan": {"dir": ACTIONS_DIR, "ok": False, "error": str(exc), "mode": "live"},
-                        "total": 0, "optimized": 0, "candidates": [], "always_count": 0,
-                        "history": {"days": [], "saved_30d": 0, "ai_30d": 0},
-                        "timetable": {"hourly": [0] * 24, "peaks": [], "quiet_hours": []},
-                        "heavy": [],
-                        "simulator": {"total_daily_units": 0, "max_save_units": 0, "all_items": []}})
+    except Exception:
+        # 내부 오류 문구는 화면에 흘리지 않는다.
+        return jsonify(empty_payload(error=True))
 
 
 @app.get("/api/health")
 def api_health():
-    return jsonify({"ok": True, "dir": ACTIONS_DIR, "exists": os.path.isdir(ACTIONS_DIR)})
+    root = actions_dir()
+    return jsonify({"ok": True, "dir_exists": os.path.isdir(root)})
 
 
 @app.get("/")
 def index():
     """로컬에서 미리 볼 때: http://127.0.0.1:7860/ (피클 안에서는 화면이 따로 열린다)"""
-    return send_from_directory(os.path.dirname(os.path.abspath(__file__)), "index.html")
+    return send_from_directory(APP_DIR, "index.html")
 
 
 if __name__ == "__main__":

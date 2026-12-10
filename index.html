@@ -455,18 +455,35 @@ document.querySelectorAll(".tab").forEach(btn => {
 });
 
 function esc(s) {
-  return String(s || "").replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+  return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+}
+
+// 숫자 표시용: 값이 없거나 망가져도 NaN이 화면에 새지 않게
+function num(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : (fallback === undefined ? 0 : fallback);
+}
+
+// prompt: 링크에 넣을 이름은 줄바꿈·따옴표를 지우고 길이를 줄인다
+// (다른 사람 루틴 제목에 섞인 지시문이 프롬프트로 넘어가지 않게)
+function promptSafe(value, max) {
+  return String(value === null || value === undefined ? "" : value)
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[\u0000-\u001f]/g, " ")
+    .replace(/["'`]/g, "")
+    .slice(0, max || 80)
+    .trim();
 }
 
 function renderMine() {
-  document.getElementById("statTotal").textContent = STATE.total;
-  document.getElementById("statOpt").textContent = STATE.optimized;
+  document.getElementById("statTotal").textContent = num(STATE.total);
+  document.getElementById("statOpt").textContent = num(STATE.optimized);
   document.getElementById("statCand").textContent = (STATE.candidates || []).length;
 
   const list = document.getElementById("candList");
   const cands = STATE.candidates || [];
   if (!cands.length) {
-    list.innerHTML = `<div class="sub" style="margin:0;">사전 체크를 더 붙일 감시/수집형 루틴이 없어요!</div>`;
+    list.innerHTML = `<div class="sub" style="margin:0;">${num(STATE.total) === 0 ? "아직 진단할 루틴이 없어요. 루틴을 만들면 다음에 열 때 자동으로 잡힙니다." : "사전 체크를 더 붙일 감시·수집형 루틴이 없어요!"}</div>`;
   } else {
     list.innerHTML = cands.map(c => {
       const ck = selectedIds.has(c.id);
@@ -474,8 +491,8 @@ function renderMine() {
         <label class="routine-item ${ck ? "checked" : ""}" data-id="${esc(c.id)}">
           <input type="checkbox" ${ck ? "checked" : ""} />
           <div class="routine-body">
-            <div class="routine-name">${esc(c.name)} <span class="badge badge-save">월 ~${c.saveMonthly}회 절약</span></div>
-            <div class="routine-meta">${c.kind ? esc(c.kind) + " · " : ""}${esc(c.sched)} · 무게 ${c.weight}x</div>
+            <div class="routine-name">${esc(c.name)} <span class="badge badge-save">월 ~${num(c.saveMonthly)}회 절약</span></div>
+            <div class="routine-meta">${c.kind ? esc(c.kind) + " · " : ""}${esc(c.sched)} · 무게 ${num(c.weight, 1)}x</div>
             <div class="routine-tip">${esc(c.tip)}</div>
           </div>
         </label>`;
@@ -500,10 +517,10 @@ function renderMine() {
     heavyEl.innerHTML = heavies.map(h => `
       <div class="routine-item" style="cursor:default;">
         <div class="routine-body">
-          <div class="routine-name">${esc(h.name)} <span class="badge badge-heavy">월 ${h.monthly_units} 유닛</span></div>
+          <div class="routine-name">${esc(h.name)} <span class="badge badge-heavy">월 ${num(h.monthly_units)} 유닛</span></div>
           <div class="routine-tip" style="background:var(--warn-soft);color:#78350f;">${esc(h.api_alt)}</div>
           <div style="margin-top:6px;">
-            <a href="prompt:${encodeURIComponent(h.name + ' 루틴을 브라우저 대신 API·스크립트 방식으로 경량화해 주세요.')}" style="font-size:12px;font-weight:700;color:var(--accent);text-decoration:none;">이 루틴 API로 경량화 시키기 →</a>
+            <a href="prompt:${encodeURIComponent(promptSafe(h.name) + ' 루틴을 브라우저 대신 API·스크립트 방식으로 경량화해 주세요.')}" style="font-size:12px;font-weight:700;color:var(--accent);text-decoration:none;">이 루틴 API로 경량화 시키기 →</a>
           </div>
         </div>
       </div>`).join("");
@@ -513,13 +530,15 @@ function renderMine() {
 function updateApplyMineLink() {
   const cands = STATE.candidates || [];
   const picked = cands.filter(c => selectedIds.has(c.id));
-  const names = picked.map(c => c.name);
+  const names = picked.slice(0, 10).map(c => promptSafe(c.name));
   const link = document.getElementById("applyMineLink");
+  const row = link.parentElement;
+  if (row) row.style.display = cands.length ? "" : "none";
   if (!names.length) {
     link.textContent = "위에서 적용할 루틴을 선택해 주세요";
     link.href = "prompt:내 루틴 중 크레딧 절약 효과가 가장 큰 3개부터 check.sh 무료 사전 체크를 적용해 주세요.";
   } else {
-    const tot = picked.reduce((a, b) => a + b.saveMonthly, 0);
+    const tot = picked.reduce((sum, c) => sum + num(c.saveMonthly), 0);
     link.textContent = `${names.length}개 적용하기 (월 약 ${tot}회 절약)`;
     link.href = "prompt:" + encodeURIComponent(`다음 루틴들에 check.sh 무료 사전 조건 체크를 적용해서 변경 없을 때 AI 호출 없이 0원 스킵하게 만들어 줘: ${names.join(", ")}`);
   }
@@ -579,9 +598,10 @@ function renderHistory() {
   const tt = STATE.timetable || { hourly: Array(24).fill(0), peaks: [], quiet_hours: [] };
   const grid = document.getElementById("hoursGrid");
   grid.innerHTML = (tt.hourly || []).map((cnt, hr) => {
-    const cls = cnt === 0 ? "h-0" : cnt <= 2 ? "h-1" : cnt <= 4 ? "h-2" : "h-3";
-    return `<div class="h-cell ${cls}">${String(hr).padStart(2,"0")}시<br>${cnt}</div>`;
-  }).join("");
+    const value = num(cnt);
+    const cls = value === 0 ? "h-0" : value <= 2 ? "h-1" : value <= 4 ? "h-2" : "h-3";
+    return `<div class="h-cell ${cls}">${String(hr).padStart(2,"0")}시<br>${value}</div>`;
+  }).join("") || "";
 
   const peaks = tt.peaks || [];
   const quiet = tt.quiet_hours || [];
@@ -607,21 +627,21 @@ function renderSimulator() {
     simSeeded = true;
   }
 
-  const curUnits = items.reduce((s, x) => s + x.daily_units, 0);
+  const curUnits = items.reduce((s, x) => s + num(x.daily_units), 0);
   const afterUnits = items.reduce((s, x) => {
-    if (simDisabledIds.has(x.id)) return s + Math.max(0, x.daily_units - x.saved_units_if_opt);
-    return s + x.daily_units;
+    if (simDisabledIds.has(x.id)) return s + Math.max(0, num(x.daily_units) - num(x.saved_units_if_opt));
+    return s + num(x.daily_units);
   }, 0);
 
   const curRound = Math.round(curUnits * 10) / 10;
   const afterRound = Math.round(afterUnits * 10) / 10;
-  const lifeRatio = afterRound > 0 ? (curRound / afterRound).toFixed(2) : "1.00";
+  const lifeRatio = afterRound > 0 && curRound > 0 ? (curRound / afterRound).toFixed(2) : "1.00";
 
   document.getElementById("simCurUnits").textContent = curRound;
   document.getElementById("simAfterUnits").textContent = afterRound;
   document.getElementById("simLife").textContent = lifeRatio + "x";
 
-  const pct = Math.min(100, Math.round((afterRound / budget) * 100));
+  const pct = budget > 0 ? Math.min(100, Math.round((afterRound / budget) * 100)) : 0;
   const fill = document.getElementById("meterFill");
   fill.style.width = pct + "%";
   fill.classList.toggle("over", afterRound > budget);
@@ -639,14 +659,14 @@ function renderSimulator() {
   const topList = items.slice(0, 12);
   topEl.innerHTML = topList.map(x => {
     const ck = simDisabledIds.has(x.id);
-    const canSave = x.saved_units_if_opt > 0.1;
-    const tag = x.has_check ? `<span class="badge badge-ok">check.sh 적용됨</span>` : `<span class="badge badge-heavy">${x.weight}x</span>`;
+    const canSave = num(x.saved_units_if_opt) > 0.1;
+    const tag = x.has_check ? `<span class="badge badge-ok">check.sh 적용됨</span>` : `<span class="badge badge-heavy">${num(x.weight, 1)}x</span>`;
     return `
       <label class="routine-item ${ck ? "checked" : ""}" data-id="${esc(x.id)}">
         <input type="checkbox" ${ck ? "checked" : ""} ${canSave ? "" : "disabled"} />
         <div class="routine-body">
           <div class="routine-name">${esc(x.name)} ${tag}</div>
-          <div class="routine-meta">일 ${x.runs_per_day}회 × 실측률 ${Math.round(x.exec_rate*100)}% = <b>${x.daily_units} 유닛/일</b> ${canSave ? `(최적화 시 -${x.saved_units_if_opt})` : ""}</div>
+          <div class="routine-meta">일 ${num(x.runs_per_day)}회 × 실측률 ${Math.round(num(x.exec_rate) * 100)}% = <b>${num(x.daily_units)} 유닛/일</b> ${canSave ? `(최적화 시 -${num(x.saved_units_if_opt)})` : ""}</div>
         </div>
       </label>`;
   }).join("");
@@ -773,7 +793,10 @@ function computeManualState() {
     const monthly = Math.max(1, Math.round(perDay * 30));
     const exec = r.hasCheck ? 0.3 : 1;
     const daily = perDay * exec * k.weight;
-    const savedIfOpt = Math.max(0, daily - perDay * (r.hasCheck ? exec : 0.25) * (k.weight >= 5 ? 1.5 : k.weight));
+    // 백엔드(live) 계산식과 동일하게 유지한다
+    const potentialRate = (!r.hasCheck && k.cand) ? 0.25 : exec;
+    const potentialWeight = k.weight >= 5 ? 1.5 : k.weight;
+    const savedIfOpt = Math.max(0, daily - perDay * potentialRate * potentialWeight);
 
     if (r.hasCheck) optimized++;
     if (typeof r.hour === "number" && r.hour >= 0 && r.hour <= 23) {
@@ -861,7 +884,7 @@ function renderManualList() {
       <div class="routine-item" style="cursor:default;">
         <div class="routine-body">
           <div class="routine-name">${esc(r.name)}${r.hasCheck ? ' <span class="badge badge-ok">check.sh</span>' : ''}</div>
-          <div class="routine-meta">${esc(k.label)} · ${esc(p.label)}${typeof r.hour === "number" ? " · " + String(r.hour).padStart(2, "0") + "시" : ""}</div>
+          <div class="routine-meta">${esc(k.label)} · ${esc(p.label)}${Number.isFinite(r.hour) ? " · " + String(num(r.hour)).padStart(2, "0") + "시" : ""}</div>
         </div>
         <button type="button" data-del="${i}" style="border:0;background:#fee2e2;color:#b91c1c;border-radius:8px;padding:6px 9px;font-size:12px;font-weight:700;cursor:pointer;">삭제</button>
       </div>`;
@@ -889,7 +912,7 @@ function addManualRoutine() {
     document.getElementById("mName").focus();
     return;
   }
-  const hourRaw = document.getElementById("mHour").value.trim();
+  const hourRaw = document.getElementById("mHour").value.replace(/[^0-9]/g, "").slice(0, 2);
   const hour = hourRaw === "" ? null : Math.max(0, Math.min(23, parseInt(hourRaw, 10) || 0));
   manualRoutines.push({
     name,
@@ -933,27 +956,35 @@ document.getElementById("mClear").addEventListener("click", () => {
 
 async function refreshLive() {
   let live = false;
+  let data = null;
   try {
     const res = await fetch("api/load");
     if (res.ok) {
-      const data = await res.json();
-      if (data && typeof data.total === "number" && data.total > 0) {
+      data = await res.json();
+      // 백엔드가 살아 있고 폴더를 읽었으면 루틴이 0개여도 '실시간 모드'다.
+      if (data && data.scan && data.scan.ok && typeof data.total === "number") {
         Object.assign(STATE, data);
         live = true;
-        if (data.scan && data.scan.checked_at) {
-          document.getElementById("mineDesc").textContent =
-            `${data.scan.checked_at} 기준으로 내 루틴 폴더를 자동 스캔했습니다. 사전 체크(check.sh)를 붙이면 새 메일·새 글이 없을 때 AI를 깨우지 않고 0원으로 넘깁니다.`;
-        }
       }
     }
   } catch (e) {}
-  if (live) {
-    renderMine();
-    renderHistory();
-    renderSimulator();
-  } else {
+  if (!live) {
     enableManualMode();
+    return;
   }
+
+  const total = num(data.total);
+  const skipped = (data.scan.skipped || []).length;
+  const parts = [`${data.scan.checked_at || "방금"} 기준으로 내 루틴 폴더를 자동 스캔했습니다.`];
+  parts.push(total === 0
+    ? "아직 진단할 활성 루틴이 없습니다. 루틴을 만들면 다음에 열 때 자동으로 잡힙니다."
+    : "사전 체크(check.sh)를 붙이면 새 메일·새 글이 없을 때 AI를 깨우지 않고 0원으로 넘깁니다.");
+  if (skipped) parts.push(`일시정지·읽기불가 ${skipped}개는 계산에서 뺐습니다.`);
+  document.getElementById("mineDesc").textContent = parts.join(" ");
+
+  renderMine();
+  renderHistory();
+  renderSimulator();
 }
 
 renderMine();
