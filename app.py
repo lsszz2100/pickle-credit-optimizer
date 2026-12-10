@@ -561,6 +561,12 @@ def scan_routine(path: str) -> dict:
                 run_dts.append(dt)
     has_check = os.path.exists(os.path.join(path, "check.sh"))
 
+    next_run_dt = parse_iso_dt(meta.get("next_run_at"))
+    try:
+        fail_cnt = int(meta.get("check_fail_count") or 0)
+    except (TypeError, ValueError):
+        fail_cnt = 0
+
     return {
         "skip": None,
         "folder": folder,
@@ -570,6 +576,8 @@ def scan_routine(path: str) -> dict:
         "hours": schedule["hours"],
         "schedule_ok": schedule["ok"],
         "reg": reg,
+        "next_run": next_run_dt,
+        "fail_cnt": fail_cnt,
         "run_dts": run_dts,
         "has_check": has_check,
     }
@@ -592,6 +600,7 @@ def api_load(now=None, root=None) -> dict:
     total = optimized = always = 0
     saved_30d = ai_30d = 0
     candidates, heavy, items, skipped = [], [], [], []
+    stale_routines, frequent_tips, risk_alerts = [], [], []
 
     root = root or actions_dir()
     root_ok = os.path.isdir(root)
@@ -606,6 +615,12 @@ def api_load(now=None, root=None) -> dict:
             continue
         if info.get("skip") == "paused":
             skipped.append({"name": folder, "reason": "일시정지"})
+            stale_routines.append({
+                "id": folder,
+                "name": folder,
+                "reason": "일시정지(paused) 상태로 남아 있습니다. 더 쓰지 않으면 삭제해 정리할 수 있어요.",
+                "badge": "일시정지",
+            })
             continue
         if info.get("skip") == "no-action":
             skipped.append({"name": folder, "reason": "action.md 없음"})
@@ -704,9 +719,68 @@ def api_load(now=None, root=None) -> dict:
             "schedule_ok": info["schedule_ok"],
         })
 
+        # 1) 안 도는/멈춘 루틴 정리 추천
+        next_run = info.get("next_run")
+        if next_run and next_run < now_utc - timedelta(hours=3):
+            stale_routines.append({
+                "id": folder,
+                "name": title,
+                "reason": "예정 시각이 과거에 멈춰 실행되지 않고 있습니다. 복구하거나 삭제를 권장해요.",
+                "badge": "예약 멈춤",
+            })
+        elif days_active >= 14.0 and runs_total == 0 and not has_check:
+            stale_routines.append({
+                "id": folder,
+                "name": title,
+                "reason": "등록 후 2주 이상 한 번도 실행되지 않았습니다. 필요 여부를 점검해 보세요.",
+                "badge": "미실행",
+            })
+
+        # 2) 자주 도는 루틴 추가 절약 팁
+        if per_day >= 4.0 and exec_rate >= 0.3:
+            save_u = round(daily_units * 0.5, 1)
+            frequent_tips.append({
+                "id": folder,
+                "name": title,
+                "per_day": round(per_day, 1),
+                "save_units": save_u,
+                "tip": f"하루 약 {round(per_day, 1)}회 실제 깨어납니다. 주기를 2배로 넓히거나 모아서 한 번에 처리하면 일 {save_u} 유닛을 더 아낄 수 있어요.",
+            })
+
+        # 3) 위험성 / 오류 경보
+        fail_cnt = info.get("fail_cnt", 0)
+        if fail_cnt > 0:
+            risk_alerts.append({
+                "id": folder,
+                "name": title,
+                "level": "high",
+                "badge": f"체크 오류 {fail_cnt}회",
+                "reason": "check.sh 사전 체크가 연속 실패해 루틴이 누락되거나 비정상 동작할 위험이 있습니다.",
+            })
+        elif per_day >= 24.0 and not has_check:
+            risk_alerts.append({
+                "id": folder,
+                "name": title,
+                "level": "high",
+                "badge": "크레딧 급감 위험",
+                "reason": f"하루 {round(per_day)}회 실행되지만 check.sh가 없어 매번 AI를 호출합니다.",
+            })
+        else:
+            body_low = (info.get("body") or "").lower()
+            if any(rk in body_low for rk in ("출석체크", "매크로", "자동응모", "대량 발송", "대량 댓글")):
+                risk_alerts.append({
+                    "id": folder,
+                    "name": title,
+                    "level": "warn",
+                    "badge": "계정 보호 주의",
+                    "reason": "외부 플랫폼의 자동화 제한 정책에 걸릴 수 있는 동작이 포함돼 있습니다. 빈도·약관을 점검하세요.",
+                })
+
     candidates.sort(key=lambda x: (-x["saveMonthly"] * x["weight"], x["name"]))
     heavy.sort(key=lambda x: (-x["monthly_units"], x["name"]))
     items.sort(key=lambda x: (-x["daily_units"], x["name"]))
+    frequent_tips.sort(key=lambda x: (-x["save_units"], x["name"]))
+    risk_alerts.sort(key=lambda x: (0 if x["level"] == "high" else 1, x["name"]))
 
     peaks = sorted(
         ({"hour": h, "count": hourly[h], "names": hourly_names[h]} for h in range(24) if hourly[h] > 0),
@@ -734,6 +808,9 @@ def api_load(now=None, root=None) -> dict:
         },
         "timetable": {"hourly": hourly, "peaks": peaks, "quiet_hours": quiet},
         "heavy": heavy,
+        "stale": stale_routines,
+        "frequent": frequent_tips,
+        "risks": risk_alerts,
         "simulator": {
             "total_daily_units": round(sum(x["daily_units"] for x in items), 1),
             "max_save_units": round(sum(max(0.0, x["saved_units_if_opt"]) for x in items), 1),
@@ -760,6 +837,9 @@ def empty_payload(root=None, error: bool = False) -> dict:
         "history": {"days": [], "saved_30d": 0, "ai_30d": 0},
         "timetable": {"hourly": [0] * 24, "peaks": [], "quiet_hours": []},
         "heavy": [],
+        "stale": [],
+        "frequent": [],
+        "risks": [],
         "simulator": {"total_daily_units": 0, "max_save_units": 0, "all_items": []},
     }
 

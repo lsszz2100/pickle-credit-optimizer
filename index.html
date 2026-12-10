@@ -16,41 +16,42 @@
     --danger-soft: #FEF2F2;
     --line: #E5E7EB;
     --card: #FFFFFF;
-    --bg: #FAFAFA;
+    --bg: #F4FBF7;
     --surface: #FFFFFF;
-    --surface-2: #F4F5F7;
-    --border: #E5E7EB;
-    --border-strong: #D1D5DB;
-    --ink: #0F172A;
-    --muted: #64748B;
-    --emerald: #059669;
+    --surface-2: #ECF7F1;
+    --border: rgba(16, 185, 129, 0.14);
+    --border-strong: rgba(16, 185, 129, 0.28);
+    --ink: #132A1E;
+    --muted: #587665;
+    --emerald: #10B981;
     --emerald-ink: #047857;
-    --emerald-soft: #ECFDF5;
-    --blue: #2563EB;
-    --blue-soft: #EFF6FF;
-    --amber: #B45309;
-    --amber-soft: #FFFBEB;
-    --red: #B91C1C;
-    --red-soft: #FEF2F2;
-    --radius: 18px;
-    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02);
-    --shadow-md: 0 8px 28px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.02);
-    --shadow-btn: 0 6px 18px rgba(5, 150, 105, 0.26);
-    --glass: rgba(250, 250, 252, 0.82);
-    --sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", sans-serif;
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --emerald-soft: #D1FAE5;
+    --blue: #3B82F6;
+    --blue-soft: #DBEAFE;
+    --amber: #D97706;
+    --amber-soft: #FEF3C7;
+    --red: #EF4444;
+    --red-soft: #FEE2E2;
+    --radius: 22px;
+    --shadow-sm: 0 2px 10px rgba(16, 185, 129, 0.07);
+    --shadow-md: 0 10px 30px rgba(16, 185, 129, 0.10), 0 2px 8px rgba(15, 23, 42, 0.03);
+    --shadow-btn: 0 6px 18px rgba(16, 185, 129, 0.30);
+    --glass: rgba(244, 251, 247, 0.85);
+    --sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+    --title-font: "Jua", "Pretendard", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #090D16;
-      --surface: #111827;
-      --surface-2: #182235;
-      --border: rgba(255, 255, 255, 0.08);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --ink: #F1F5F9;
-      --muted: #94A3B8;
-      --glass: rgba(9, 13, 22, 0.82);
-      --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+      --bg: #0B1511;
+      --surface: #12201A;
+      --surface-2: #182C23;
+      --border: rgba(52, 211, 153, 0.14);
+      --border-strong: rgba(52, 211, 153, 0.28);
+      --ink: #ECFDF5;
+      --muted: #86EFAC;
+      --glass: rgba(11, 21, 17, 0.85);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
       --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.35);
       --shadow-btn: 0 6px 20px rgba(16, 185, 129, 0.25);
       --emerald: #10B981;
@@ -86,6 +87,49 @@
   }
   .mono, .kpi-value, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   a { color: var(--emerald-ink); text-decoration: none; }
+
+  /* ---------- 귀여운 애니메이션 캐릭터 배너 ---------- */
+  .mascot-card {
+    background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);
+    border: 1.5px solid rgba(16, 185, 129, 0.22);
+    border-radius: 24px;
+    padding: 14px 16px;
+    display: flex; align-items: center; gap: 14px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 2px;
+  }
+  @media (prefers-color-scheme: dark) {
+    .mascot-card { background: linear-gradient(135deg, #064E3B 0%, #065F46 100%); }
+  }
+  .mascot-svg {
+    width: 62px; height: 62px; flex: none;
+    animation: mascotFloat 2.8s ease-in-out infinite;
+    transform-origin: center bottom;
+  }
+  .mascot-eye { animation: mascotBlink 4.2s infinite; transform-origin: center; }
+  .mascot-sparkle { animation: sparklePop 2s ease-in-out infinite; transform-origin: center; }
+  @keyframes mascotFloat {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-5px) rotate(2deg); }
+  }
+  @keyframes mascotBlink {
+    0%, 92%, 100% { transform: scaleY(1); }
+    96% { transform: scaleY(0.1); }
+  }
+  @keyframes sparklePop {
+    0%, 100% { opacity: 0.4; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.15); }
+  }
+  .mascot-bubble { flex: 1; min-width: 0; }
+  .mascot-title {
+    font-family: var(--title-font);
+    font-size: 16px; font-weight: 400; color: var(--ink);
+    margin: 0 0 3px; line-height: 1.25;
+  }
+  .mascot-sub { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.4; }
+  .brand h1 { font-family: var(--title-font); font-size: 17px; font-weight: 400; letter-spacing: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-title { margin: 0; font-family: var(--title-font); font-size: 16.5px; font-weight: 400; letter-spacing: 0; }
+  @media (prefers-color-scheme: reduce) { .mascot-svg, .mascot-eye, .mascot-sparkle { animation: none !important; } }
 
   /* ---------- 모던 글래스 헤더 ---------- */
   .topbar {
@@ -458,6 +502,26 @@
 </div>
 
 <div class="wrap">
+  <div class="mascot-card">
+    <svg class="mascot-svg" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <ellipse cx="40" cy="72" rx="22" ry="5" fill="rgba(16,185,129,0.18)"/>
+      <rect x="16" y="16" width="48" height="50" rx="22" fill="#10B981"/>
+      <rect x="20" y="20" width="40" height="42" rx="18" fill="#34D399"/>
+      <circle class="mascot-eye" cx="31" cy="39" r="4" fill="#064E3B"/>
+      <circle cx="30" cy="37.5" r="1.3" fill="#FFFFFF"/>
+      <circle class="mascot-eye" cx="49" cy="39" r="4" fill="#064E3B"/>
+      <circle cx="48" cy="37.5" r="1.3" fill="#FFFFFF"/>
+      <ellipse cx="25" cy="45" rx="4" ry="2.3" fill="#FCA5A5" opacity="0.75"/>
+      <ellipse cx="55" cy="45" rx="4" ry="2.3" fill="#FCA5A5" opacity="0.75"/>
+      <path d="M34 46C36 50 44 50 46 46" stroke="#064E3B" stroke-width="2.6" stroke-linecap="round"/>
+      <path class="mascot-sparkle" d="M67 14L69 19L74 21L69 23L67 28L65 23L60 21L65 19L67 14Z" fill="#FBBF24"/>
+      <circle class="mascot-sparkle" cx="14" cy="22" r="3" fill="#6EE7B7"/>
+    </svg>
+    <div class="mascot-bubble">
+      <p class="mascot-title" id="mascotTitle">크레딧 지킴이가 루틴을 살피고 있어요!</p>
+      <p class="mascot-sub" id="mascotSub">안 바뀌는 건 0원으로 넘기고, 아픈 루틴은 바로 알려줄게요.</p>
+    </div>
+  </div>
 
   <!-- ================= TAB 1 : 진단 ================= -->
   <div id="tab-mine" class="stack">
@@ -550,6 +614,35 @@
         </div>
       </section>
     </div>
+
+    <div class="dash equal" style="margin-top:4px;">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">risk &amp; health</span>위험성 · 오류 경보</h2>
+        </div>
+        <div id="riskList" class="list"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><span class="eyebrow">cleanup</span>안 도는 루틴 정리 추천</h2>
+        </div>
+        <div id="staleList" class="list"></div>
+        <div class="btn-row" id="staleBtnRow">
+          <a class="btn btn-ghost" id="applyStaleLink" href="prompt:피클 루틴 크레딧 절약 진단기에서 선택한 미사용·일시정지 루틴을 깔끔하게 삭제 정리해 주세요.">선택한 루틴 정리하기</a>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><span class="eyebrow">frequency tips</span>자주 도는 루틴 추가 절약법</h2>
+      </div>
+      <div id="freqList" class="list"></div>
+      <div class="btn-row" id="freqBtnRow">
+        <a class="btn btn-primary" id="applyFreqLink" href="prompt:피클 루틴 크레딧 절약 진단기에서 고빈도 루틴으로 잡힌 항목들의 실행 주기를 완화하거나 모아서 처리하도록 최적화해 주세요.">고빈도 루틴 주기 완화하기</a>
+      </div>
+    </section>
   </div>
 
   <!-- ================= TAB 2 : 방어 · 몰림 ================= -->
@@ -681,13 +774,14 @@
 <script>
 
 const STATE = window.initialData || {
-  total: 0, optimized: 0, candidates: [], heavy: [],
+  total: 0, optimized: 0, candidates: [], heavy: [], stale: [], frequent: [], risks: [],
   history: { days: [], saved_30d: 0, ai_30d: 0 },
   timetable: { hourly: Array(24).fill(0), peaks: [], quiet_hours: [] },
   simulator: { total_daily_units: 0, max_save_units: 0, top_consumers: [], all_items: [] }
 };
 const selectedIds = new Set();
 const selectedHeavyIds = new Set();
+const selectedStaleIds = new Set();
 const selectedPresetIdx = new Set();
 const simDisabledIds = new Set();
 let simSeeded = false;
@@ -824,6 +918,89 @@ function renderMine() {
         if (hLink) hLink.textContent = pickedNames.length ? `${pickedNames.length}개 루틴 API로 경량화 시키기` : "선택한 루틴 API로 경량화 시키기";
       });
     });
+  }
+
+  const mTitle = document.getElementById("mascotTitle");
+  const mSub = document.getElementById("mascotSub");
+  const risks = STATE.risks || [];
+  const stales = STATE.stale || [];
+  const freqs = STATE.frequent || [];
+  if (mTitle && mSub) {
+    const saved30 = (STATE.history && STATE.history.saved_30d) || 0;
+    if (risks.some(r => r.level === "high")) {
+      mTitle.textContent = `앗! 주의가 필요한 루틴이 ${risks.length}개 있어요`;
+      mSub.textContent = `지금 30일간 ${saved30.toLocaleString()}회 무료 방어 중! 아래 위험성 경보를 먼저 살펴보세요.`;
+    } else if (saved30 > 0) {
+      mTitle.textContent = `야호! 최근 30일간 ${saved30.toLocaleString()}번이나 공짜로 막았어요`;
+      mSub.textContent = `사전 체크 ${STATE.optimized}개 가동 중 · ${(STATE.candidates || []).length}개 더 아낄 수 있어요!`;
+    }
+  }
+
+  const riskEl = document.getElementById("riskList");
+  if (riskEl) {
+    if (!risks.length) {
+      riskEl.innerHTML = `<div class="empty">발견된 위험성이나 체크 오류가 없어요!</div>`;
+    } else {
+      riskEl.innerHTML = risks.map(r => `
+        <div class="routine-item" style="cursor:default;">
+          <div class="routine-body">
+            <div class="routine-name">${esc(r.name)} <span class="badge ${r.level === "high" ? "badge-heavy" : "badge-save"}">${esc(r.badge)}</span></div>
+            <div class="routine-tip ${r.level === "high" ? "warn" : ""}">${esc(r.reason)}</div>
+          </div>
+        </div>`).join("");
+    }
+  }
+
+  const staleEl = document.getElementById("staleList");
+  const staleBtnRow = document.getElementById("staleBtnRow");
+  if (staleEl) {
+    if (!stales.length) {
+      staleEl.innerHTML = `<div class="empty">정리할 미사용·멈춤 루틴이 없어요!</div>`;
+      if (staleBtnRow) staleBtnRow.style.display = "none";
+    } else {
+      if (staleBtnRow) staleBtnRow.style.display = "";
+      staleEl.innerHTML = stales.map(s => {
+        const ck = selectedStaleIds.has(s.id);
+        return `
+        <label class="routine-item ${ck ? "checked" : ""}" data-sid="${esc(s.id)}">
+          <input type="checkbox" ${ck ? "checked" : ""} />
+          <div class="routine-body">
+            <div class="routine-name">${esc(s.name)} <span class="badge">${esc(s.badge)}</span></div>
+            <div class="routine-tip">${esc(s.reason)}</div>
+          </div>
+        </label>`;
+      }).join("");
+      staleEl.querySelectorAll(".routine-item").forEach(el => {
+        el.querySelector("input").addEventListener("change", e => {
+          const id = el.dataset.sid;
+          if (e.target.checked) selectedStaleIds.add(id);
+          else selectedStaleIds.delete(id);
+          el.classList.toggle("checked", e.target.checked);
+          const picked = stales.filter(s => selectedStaleIds.has(s.id)).map(s => promptSafe(s.name));
+          try { localStorage.setItem("picked_stale", JSON.stringify(picked)); } catch (err) {}
+          const sLink = document.getElementById("applyStaleLink");
+          if (sLink) sLink.textContent = picked.length ? `${picked.length}개 루틴 정리하기` : "선택한 루틴 정리하기";
+        });
+      });
+    }
+  }
+
+  const freqEl = document.getElementById("freqList");
+  const freqBtnRow = document.getElementById("freqBtnRow");
+  if (freqEl) {
+    if (!freqs.length) {
+      freqEl.innerHTML = `<div class="empty">주기를 줄일 만한 과다 빈도 루틴이 없어요.</div>`;
+      if (freqBtnRow) freqBtnRow.style.display = "none";
+    } else {
+      if (freqBtnRow) freqBtnRow.style.display = "";
+      freqEl.innerHTML = freqs.slice(0, 6).map(f => `
+        <div class="routine-item" style="cursor:default;">
+          <div class="routine-body">
+            <div class="routine-name">${esc(f.name)} <span class="badge badge-save">일 -${f.save_units} 유닛</span></div>
+            <div class="routine-tip">${esc(f.tip)}</div>
+          </div>
+        </div>`).join("");
+    }
   }
 }
 
