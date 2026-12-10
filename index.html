@@ -90,6 +90,7 @@
 
   /* ---------- 귀여운 애니메이션 캐릭터 배너 ---------- */
   .mascot-card {
+    position: relative; overflow: hidden;
     background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);
     border: 1.5px solid rgba(16, 185, 129, 0.22);
     border-radius: 24px;
@@ -97,7 +98,29 @@
     display: flex; align-items: center; gap: 14px;
     box-shadow: var(--shadow-sm);
     margin-bottom: 2px;
+    cursor: pointer; user-select: none;
   }
+  .mascot-card.jump .mascot-svg { animation: mascotJump 0.45s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes mascotJump {
+    0% { transform: translateY(0) scale(1); }
+    40% { transform: translateY(-14px) scale(1.08, 0.94); }
+    75% { transform: translateY(2px) scale(0.96, 1.04); }
+    100% { transform: translateY(0) scale(1); }
+  }
+  .coin-pop {
+    position: absolute; left: 38px; top: 18px;
+    font-size: 16px; pointer-events: none;
+    animation: coinRise 0.8s ease-out forwards;
+  }
+  @keyframes coinRise {
+    0% { opacity: 1; transform: translateY(0) scale(0.7); }
+    100% { opacity: 0; transform: translateY(-34px) scale(1.25); }
+  }
+  .ring-wrap { position: relative; width: 52px; height: 52px; flex: none; display: grid; place-items: center; }
+  .ring-wrap svg { transform: rotate(-90deg); width: 52px; height: 52px; }
+  .ring-bg { fill: none; stroke: rgba(16,185,129,0.16); stroke-width: 6; }
+  .ring-fg { fill: none; stroke: #10B981; stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.7s ease; }
+  .ring-pct { position: absolute; font-family: var(--mono); font-size: 11px; font-weight: 800; color: var(--emerald-ink); }
   @media (prefers-color-scheme: dark) {
     .mascot-card { background: linear-gradient(135deg, #064E3B 0%, #065F46 100%); }
   }
@@ -502,7 +525,7 @@
 </div>
 
 <div class="wrap">
-  <div class="mascot-card">
+  <div class="mascot-card" id="mascotCard" title="눌러보세요!">
     <svg class="mascot-svg" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <ellipse cx="40" cy="72" rx="22" ry="5" fill="rgba(16,185,129,0.18)"/>
       <rect x="16" y="16" width="48" height="50" rx="22" fill="#10B981"/>
@@ -520,6 +543,13 @@
     <div class="mascot-bubble">
       <p class="mascot-title" id="mascotTitle">크레딧 지킴이가 루틴을 살피고 있어요!</p>
       <p class="mascot-sub" id="mascotSub">안 바뀌는 건 0원으로 넘기고, 아픈 루틴은 바로 알려줄게요.</p>
+    </div>
+    <div class="ring-wrap" title="무료 사전 체크 적용률">
+      <svg viewBox="0 0 52 52">
+        <circle class="ring-bg" cx="26" cy="26" r="20"/>
+        <circle class="ring-fg" id="ringFg" cx="26" cy="26" r="20" stroke-dasharray="125.66" stroke-dashoffset="125.66"/>
+      </svg>
+      <span class="ring-pct" id="ringPct">0%</span>
     </div>
   </div>
 
@@ -922,6 +952,27 @@ function renderMine() {
 
   const mTitle = document.getElementById("mascotTitle");
   const mSub = document.getElementById("mascotSub");
+  const ringFg = document.getElementById("ringFg");
+  const ringPct = document.getElementById("ringPct");
+  const pct = STATE.total ? Math.round((STATE.optimized / STATE.total) * 100) : 0;
+  if (ringFg && ringPct) {
+    ringPct.textContent = pct + "%";
+    ringFg.style.strokeDashoffset = String(125.66 * (1 - pct / 100));
+  }
+  const mCard = document.getElementById("mascotCard");
+  if (mCard && !mCard.dataset.bound) {
+    mCard.dataset.bound = "1";
+    mCard.addEventListener("click", () => {
+      mCard.classList.remove("jump");
+      void mCard.offsetWidth;
+      mCard.classList.add("jump");
+      const coin = document.createElement("span");
+      coin.className = "coin-pop";
+      coin.textContent = "🪙";
+      mCard.appendChild(coin);
+      setTimeout(() => coin.remove(), 800);
+    });
+  }
   const risks = STATE.risks || [];
   const stales = STATE.stale || [];
   const freqs = STATE.frequent || [];
