@@ -1,87 +1,92 @@
-# ⚡ 피클 루틴 크레딧 절약 진단기
+# ⚡ Pickle Routine Credit Saver
 
-피클(Pickle)에서 돌아가는 정기 루틴을 훑어 **"새 내용이 없는데도 매번 AI를 깨워 크레딧을 쓰는 루틴"** 을 찾아내고, 무료 사전 조건 체크(`check.sh`)로 0원 스킵하는 방법을 처방해 주는 미니앱입니다.
+**English** · [한국어](README.ko.md)
 
-루틴 이름·주기·실행 기록을 읽어서 **30일 무료 방어 횟수, 24시간 몰림 진단, 크레딧 소진 시뮬레이터**까지 한 화면에 보여 줍니다. 다른 사람의 루틴 이름·계정·메일 내용은 이 앱에 들어 있지 않습니다.
+A mini-app that scans the recurring routines running in Pickle, finds the ones **that wake the AI every time even when nothing new arrived**, and prescribes how to skip them for free with a `check.sh` pre-condition.
 
-## 🥒 3줄 설치
+It reads routine names, intervals and run history and shows **the 30-day free-defence count, a 24-hour pile-up diagnosis and a credit-burn simulator** on one screen. Other people's routine names, accounts and mail contents are not in this app.
 
-1. 아래 문구를 **그대로 복사**합니다.
-2. 피클 채팅에 붙여넣고 **보냅니다**.
-3. 만들어진 **‘피클 루틴 크레딧 절약 진단기’** 카드를 엽니다.
+> **Language note** — the app UI is in Korean; this README is the English introduction.
+
+## 🥒 Install in three lines
+
+1. **Copy** the sentence below exactly.
+2. Paste it into the Pickle chat and **send it**.
+3. Open the **"Pickle Routine Credit Saver"** card that appears.
+
 ```text
 아래 두 주소의 index.html과 app.py를 받아서 '피클 루틴 크레딧 절약 진단기' 미니앱 만들어 줘. 두 파일은 고치지 말고 그대로 써 줘: https://raw.githubusercontent.com/lsszz2100/pickle-credit-optimizer/main/index.html , https://raw.githubusercontent.com/lsszz2100/pickle-credit-optimizer/main/app.py
 ```
 
-앱을 열 때마다 각자 자기 워크스페이스의 `scheduled-actions/` 폴더를 새로 읽습니다. 루틴을 새로 추가하면 다시 열기만 해도 자동으로 잡힙니다.
-(앱 파일 없이 화면만 연 경우에는 **직접 입력 모드**로 바뀌어, 루틴 이름·주기만 넣어도 같은 계산을 해 줍니다.)
+Each time the app opens it re-reads the `scheduled-actions/` folder in your own workspace, so a routine you add later is picked up by simply reopening it.
+(If the screen is opened without the app files it switches to **manual entry mode**, where routine names and intervals alone give the same calculation.)
 
-## 무엇을 보여 주나
+## What it shows
 
-| 탭 | 내용 |
+| Tab | Content |
 |---|---|
-| **내 루틴** | 사전 체크(`check.sh`)가 없는 루틴 중 절약 후보를 뽑아 순위를 매기고, 선택한 루틴에 바로 적용할 명령어를 만듭니다. 브라우저를 매번 여는 무거운 루틴은 API·스크립트로 바꾸는 방법을 함께 제안합니다. |
-| **방어·몰림** | 최근 7일 **무료 방어(0원 스킵) vs 실제 AI 실행** 막대그래프와 30일 누적, 실측 방어율. 고정 시각 루틴이 몰리는 시간대(TOP 3)와 한가한 시간대를 알려 줍니다. |
-| **시뮬레이터** | 루틴별 `하루 실행 횟수 × 실측 실행률 × 작업 무게`로 일일 소모 유닛을 계산하고, 최적화를 켜면 크레딧 수명이 몇 배가 되는지 보여 줍니다. |
-| **프리셋·공용** | 메일·공고·수집·대기열 4가지 검증된 `check.sh` 패턴과, 내 루틴 이름/유형/주기를 넣어 최적화 명령어를 만드는 생성기. |
+| **My routines** | Ranks routines without a pre-check (`check.sh`) as savings candidates and produces the command to apply to the selected one. For heavy routines that open a browser every time, it also suggests switching to an API or a script. |
+| **Defence & pile-up** | A bar chart of the last 7 days — **free defence (zero-cost skips) vs actual AI runs** — with the 30-day total and the measured defence rate. Shows the top three hours where fixed-time routines pile up, and the quiet hours. |
+| **Simulator** | Computes daily units per routine as `runs per day × measured run rate × task weight`, and shows by how much credit lifetime grows when optimization is on. |
+| **Presets & generator** | Four proven `check.sh` patterns (mail, notices, collection, queue) and a generator that turns your routine's name, type and interval into an optimization command. |
 
-## 계산 방식 (숫자를 믿을 수 있게)
+## How the numbers are computed
 
-- **하루 실행 횟수**: 아래 표기를 모두 읽습니다.
+- **Runs per day** — all of these notations are read:
 
-  | 표기 | 해석 |
+  | Notation | Reading |
   |---|---|
-  | `repeat: daily` / `daily 09:00` / `매일 09:00` | 하루 1회 (시각은 타임테이블에 반영) |
-  | `repeat: interval` + `every: 15m / 30m / 2h / 6h / 12h` / `every 30m` | 24시간 ÷ 간격 (15m=96, 30m=48, 2h=12, 6h=4, 12h=2) |
-  | `repeat: weekly` + `weekday: [mon, wed]` / `weekly mon,wed 15:00` | 지정 요일 수 ÷ 7 |
-  | `repeat: once` / `once 2026-12-31 10:00` | 월 1/30회로 환산 (단발성) |
-  | `schedule: 30` 처럼 숫자만 | 분 간격으로 해석 |
+  | `repeat: daily` / `daily 09:00` / `매일 09:00` | once a day (the time goes into the timetable) |
+  | `repeat: interval` + `every: 15m / 30m / 2h / 6h / 12h` / `every 30m` | 24h ÷ interval (15m=96, 30m=48, 2h=12, 6h=4, 12h=2) |
+  | `repeat: weekly` + `weekday: [mon, wed]` / `weekly mon,wed 15:00` | number of days ÷ 7 |
+  | `repeat: once` / `once 2026-12-31 10:00` | converted to 1/30 per month (one-off) |
+  | a bare number such as `schedule: 30` | minutes |
 
-- **실측 실행률**: `runs/` 폴더의 실제 실행 시각을 세어 이론 횟수와 비교합니다. `check.sh`가 붙은 루틴은 "도래한 횟수 대비 실제로 AI가 깨어난 비율"이 곧 실행률이고, 0~100%로 잘라 씁니다.
-- **작업 무게**: 본문에 브라우저 조작(로그인·클릭·스크린샷·업로드 등)이 2개 이상이면 **5x**, API·CLI·HTTP 조회가 보이거나 본문이 길면 **2.5x**, 나머지는 **1x**.
-- **무료 방어 추정**: 날짜별 `이론 실행 횟수 - 실제 실행 횟수`. 등록일 이전 날짜는 계산에서 빼고, 음수가 되지 않게 자릅니다(연말·연초 날짜 경계 포함).
-- **절약 후보의 예상 절약**: 카테고리별 보수적 비율(메일·수집·동기화 75%, 공고·페이지 감시·정리 70%)을 곱합니다. 생성·발행 루틴은 "건너뛸 수 없는 일"이라 후보에서 뺍니다.
-- **판단 순서**: 제목·폴더 이름을 먼저 보고(신뢰도 높음), 거기서 성격이 안 드러날 때만 본문의 분명한 단서(회신·수집·동기화·대기열)를 보조로 씁니다. 본문에 흔한 "확인"·"메일" 같은 단어로 잘못 분류하지 않습니다.
-- 시뮬레이터의 유닛은 **상대 지표**입니다. 실제 크레딧 단가를 곱하지 않고, 루틴 간 비중과 개선 전/후 비율을 보는 데 씁니다.
+- **Measured run rate** — counts the actual run times in the `runs/` folder and compares them with the theoretical count. For a routine with `check.sh`, the rate is "actual AI wake-ups divided by due occurrences", clamped to 0–100%.
+- **Task weight** — 5x when the body has two or more browser actions (login, click, screenshot, upload and so on); 2.5x when API, CLI or HTTP calls appear or the body is long; otherwise 1x.
+- **Free defence estimate** — per day, `theoretical runs − actual runs`. Days before registration are excluded and the value is clamped at zero (year-end and new-year boundaries included).
+- **Expected saving of a candidate** — multiplied by a conservative rate per category (mail, collection, sync 75%; notices, page watching, cleanup 70%). Generation and publishing routines are excluded as "work that cannot be skipped".
+- **Order of judgment** — the title and folder name are read first (high confidence); only when they do not reveal the nature is clear evidence in the body used as a secondary signal (reply, collection, sync, queue). Common words such as "check" or "mail" in the body do not cause misclassification.
+- Simulator units are a **relative index**. They are not multiplied by a real credit price; they show the share between routines and the before/after ratio.
 
-## 안전 — 읽는 것과 읽지 않는 것
+## Safety — what it reads and what it does not
 
-- **읽음**: `action.md`의 앞부분(YAML: 제목·스케줄)과 본문 길이, `meta.json`(등록 시각·상태), `runs/` 폴더 이름, `check.sh` **존재 여부**.
-- **읽지 않음**: `check.sh` 내용, `state/`, 실행 로그 본문, 메일·계정·토큰. 바깥으로 보내는 요청도 없습니다(모든 계산은 이 기기의 앱 안에서 끝납니다).
-- **깨져 있어도 멈추지 않음**: `scheduled-actions` 폴더가 없거나, `meta.json`이 깨졌거나, `action.md` 앞부분(YAML)이 깨져 있어도 500 에러 없이 가능한 값만 계산해 보여 줍니다(깨진 YAML은 제목·스케줄 줄만 직접 읽어 복구).
-- **폴더 밖으로 나가지 않음**: `scheduled-actions` 밖을 가리키는 심볼릭 링크는 읽지 않습니다.
-- **일시정지 제외**: `state: paused`/`disabled` 루틴은 계산에서 빼고 화면에 몇 개를 뺐는지 표시합니다.
-- **화면 표시**: 루틴 이름 등 모든 값은 화면에서 HTML 이스케이프하고, 프롬프트 문구에 넣을 때는 줄바꿈·따옴표를 지우고 80자로 줄입니다.
-- 화면에서 직접 입력한 루틴은 그 기기의 저장 공간에만 남습니다.
+- **Reads**: the head of `action.md` (YAML: title, schedule) and the body length, `meta.json` (registration time, state), the `runs/` folder names, and **whether** `check.sh` exists.
+- **Does not read**: the contents of `check.sh`, `state/`, the body of run logs, mail, accounts or tokens. It makes no outbound requests either — every calculation finishes inside the app on this device.
+- **Does not stop on broken input**: a missing `scheduled-actions` folder, a broken `meta.json` or broken YAML at the head of `action.md` produces no 500 error; it computes what it can (broken YAML is recovered by reading the title and schedule lines directly).
+- **Stays inside the folder**: symbolic links pointing outside `scheduled-actions` are not followed.
+- **Paused routines excluded**: routines with `state: paused` or `disabled` are left out, and the screen shows how many were excluded.
+- **On screen**: every value, including routine names, is HTML-escaped, and when put into a prompt string newlines and quotes are removed and the text is trimmed to 80 characters.
+- Routines typed in on the screen are stored only on that device.
 
-## 직접 실행해 보기 (개발·확인용)
+## Running it yourself (for development and checking)
 
 ```bash
 pip install flask pyyaml
-CREDIT_ACTIONS_DIR=/경로/scheduled-actions CREDIT_TZ_OFFSET=9 python3 app.py
-# 브라우저에서 http://127.0.0.1:7860/ 열기
+CREDIT_ACTIONS_DIR=/path/to/scheduled-actions CREDIT_TZ_OFFSET=9 python3 app.py
+# open http://127.0.0.1:7860/ in a browser
 ```
 
-`CREDIT_ACTIONS_DIR`을 비우면 기본값 `/workspace/scheduled-actions`를 봅니다. 시간대는 `CREDIT_TZ_OFFSET`(기본 9 = 한국시간)입니다.
+If `CREDIT_ACTIONS_DIR` is empty the default `/workspace/scheduled-actions` is used. The time zone comes from `CREDIT_TZ_OFFSET` (default 9, Korea time).
 
-## 파일 구성
+## Files
 
 ```
-index.html      화면 (미니앱 페이지). 백엔드가 없으면 직접 입력 모드로 동작
-app.py          백엔드 (Flask). /api/load 하나로 진단 결과를 돌려줌
-README.md       이 문서
-tests/test_app.py  단위 테스트 (다른 유저 환경 48종)
+index.html      screen (the mini-app page). Without a backend it runs in manual entry mode
+app.py          backend (Flask). A single /api/load returns the diagnosis
+README.md       this document
+README.ko.md    Korean introduction
+tests/test_app.py  unit tests (48 kinds of other-user environments)
 ```
 
-## 테스트
+## Tests
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-스케줄 표기 7종, 깨진 YAML·메타 없음·폴더 없음·심볼릭 링크 탈출, `once`/`interval`/`weekly` 계산,
-연말 날짜 경계, 일시정지 제외, 한·영 키워드 분류, 계산 불변식(음수 없음·실행률 0~1)을 검사합니다.
+The tests cover seven schedule notations, broken YAML, missing metadata, missing folder, symbolic-link escape, `once` / `interval` / `weekly` arithmetic, year-end date boundaries, excluding paused routines, Korean and English keyword classification, and calculation invariants (never negative, rate between 0 and 1).
 
-## 라이선스
+## License
 
-MIT. 자유롭게 고쳐 쓰고 다시 나눠 주세요. 고칠 때는 자기 피클에 맞게 바꾸는 걸 권합니다(예: "발행형 루틴도 후보에 넣어 줘").
+MIT. Change it freely and share it again. When you do, fitting it to your own Pickle is recommended (for example: "include publishing routines as candidates too").
