@@ -28,6 +28,7 @@ Each time the app opens it re-reads the `scheduled-actions/` folder in your own 
 | **My routines** | Ranks routines without a pre-check (`check.sh`) as savings candidates and produces the command to apply to the selected one. For heavy routines that open a browser every time, it also suggests switching to an API or a script. |
 | **Defence & pile-up** | A bar chart of the last 7 days — **free defence (zero-cost skips) vs actual AI runs** — with the 30-day total and the measured defence rate. Shows the top three hours where fixed-time routines pile up, and the quiet hours. |
 | **Simulator** | Computes daily units per routine as `runs per day × measured run rate × task weight`, and shows by how much credit lifetime grows when optimization is on. |
+| **Markdown report** | Download the local diagnosis, recommendations, alerts, history, hourly peaks and simulator summary as a Markdown file. |
 | **Presets & generator** | Four proven `check.sh` patterns (mail, notices, collection, queue) and a generator that turns your routine's name, type and interval into an optimization command. |
 
 ## How the numbers are computed

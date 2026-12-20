@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -129,7 +130,85 @@ class TestEnvironment(Base):
         self.assertIn("<img", payload["candidates"][0]["name"])  # 서버는 원문, 화면이 이스케이프
 
 
+class TestReport(Base):
+    def setUp(self):
+        super().setUp()
+        env = patch.dict(os.environ, {"CREDIT_ACTIONS_DIR": self.root})
+        env.start()
+        self.addCleanup(env.stop)
+        self.client = credit.app.test_client()
+
+    def test_summary_and_tables(self):
+        report = credit.build_report({
+            "scan": {"checked_at": "2026-12-10 19:00"},
+            "total": 12, "optimized": 4,
+            "history": {"saved_30d": 27, "ai_30d": 13, "days": [{"day": "월", "saved": 3, "ai": 1}]},
+            "candidates": [{"name": "새 글", "kind": "감시", "saveMonthly": 45, "tip": "변경 확인"}],
+            "risks": [{"name": "조회", "badge": "오류", "reason": "체크 실패"}],
+            "timetable": {"peaks": [{"hour": 9, "count": 6}], "quiet_hours": [11]},
+            "simulator": {"total_daily_units": 32, "max_save_units": 16},
+        })
+        for text in ("2026-12-10 19:00", "스캔 루틴 12개", "사전 체크 적용 4개", "무료 방어 27회",
+                     "실제 AI 실행 13회", "| 새 글 | 감시 | 45 | 변경 확인 |", "## 위험성 · 오류 경고",
+                     "| 조회 | 오류 | 체크 실패 |", "| 월 | 3 | 1 |", "9시(6개)", "11시",
+                     "일일 소모 32 유닛", "일일 최대 절약 16 유닛"):
+            self.assertIn(text, report)
+
+    def test_missing_keys(self):
+        report = credit.build_report({})
+        self.assertEqual(report.count("## "), 8)
+        self.assertEqual(report.count("- 없음"), 8)
+
+    def test_escape(self):
+        report = credit.build_report({
+            "scan": {"checked_at": "<img onerror=x>"},
+            "candidates": [{"name": "A|B\n<script>\tC\x00D"}],
+        })
+        self.assertIn(r"A\|B &lt;script&gt; C D", report)
+        self.assertNotIn("<", report)
+        self.assertEqual(credit._md_text("가" * 105), "가" * 100)
+
+    def test_download_and_load(self):
+        make_routine(self.root, "one", title="알림", check=True)
+        data = self.client.get("/api/load").get_json()
+        self.assertEqual((data["total"], data["optimized"]), (1, 1))
+        self.assertEqual(len(data["history"]["days"]), 7)
+        self.assertEqual(data["simulator"]["all_items"][0]["name"], "알림")
+        res = self.client.get("/api/report")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.content_type, "text/markdown; charset=utf-8")
+        self.assertRegex(res.headers["Content-Disposition"],
+                         r'^attachment; filename="pickle-credit-report-\d{8}-\d{4}\.md"$')
+        self.assertEqual(res.headers["X-Content-Type-Options"], "nosniff")
+        self.assertIn("사전 체크 적용 1개", res.get_data(as_text=True))
+
+    def test_empty_and_missing_folder(self):
+        for root in (self.root, os.path.join(self.root, "missing")):
+            with patch.dict(os.environ, {"CREDIT_ACTIONS_DIR": root}):
+                res = self.client.get("/api/report")
+                self.assertEqual(res.status_code, 200)
+                self.assertIn("스캔 루틴 0개", res.get_data(as_text=True))
+
+    def test_broken_files(self):
+        make_routine(self.root, "broken", raw_action="---\ntitle: [\n---", meta_raw="{")
+        make_routine(self.root, "valid")
+        res = self.client.get("/api/report")
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn("스캔하지 못했습니다", res.get_data(as_text=True))
+
+    def test_scan_failure(self):
+        with patch.object(credit, "api_load", side_effect=OSError("internal")):
+            res = self.client.get("/api/report")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("스캔하지 못했습니다", res.get_data(as_text=True))
+        self.assertNotIn("internal", res.get_data(as_text=True))
+
+
 class TestScheduleParsing(Base):
+    def test_mixed_hours(self):
+        self.assertEqual(credit._hours_from_text("09, 15:00"), [9, 15])
+        self.assertEqual(credit._hours_from_text("09:30:00, 15:00"), [9, 15])
+
     def per_day_for(self, schedule):
         make_routine(self.root, "r-" + str(len(os.listdir(self.root))), schedule=schedule)
         payload = self.load()

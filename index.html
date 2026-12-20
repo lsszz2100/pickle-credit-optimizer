@@ -555,6 +555,10 @@
 
   <!-- ================= TAB 1 : 진단 ================= -->
   <div id="tab-mine" class="stack">
+    <div class="btn-row">
+      <button type="button" class="btn btn-ghost" id="reportBtn">Markdown 리포트 저장</button>
+      <span class="sub" id="reportMsg" role="status"></span>
+    </div>
 
     <div id="manualCard" class="card hidden">
       <div class="card-head">
@@ -1047,7 +1051,7 @@ function renderMine() {
       freqEl.innerHTML = freqs.slice(0, 6).map(f => `
         <div class="routine-item" style="cursor:default;">
           <div class="routine-body">
-            <div class="routine-name">${esc(f.name)} <span class="badge badge-save">일 -${f.save_units} 유닛</span></div>
+            <div class="routine-name">${esc(f.name)} <span class="badge badge-save">일 -${num(f.save_units)} 유닛</span></div>
             <div class="routine-tip">${esc(f.tip)}</div>
           </div>
         </div>`).join("");
@@ -1117,7 +1121,7 @@ function renderHistory() {
     const svH = d.saved > 0 ? Math.max(4, Math.round((d.saved / maxVal) * 102)) : 0;
     return `
       <div class="day-col">
-        <div class="day-val">${d.saved > 0 ? "+" + d.saved : ""}</div>
+        <div class="day-val">${d.saved > 0 ? "+" + num(d.saved) : ""}</div>
         <div class="bar-stack">
           <div class="bar-ai" style="height:${aiH}px"></div>
           <div class="bar-saved" style="height:${svH}px"></div>
@@ -1499,6 +1503,23 @@ document.getElementById("mClear").addEventListener("click", () => {
   saveManual();
   renderManualList();
   applyManualState();
+});
+
+document.getElementById("reportBtn").addEventListener("click", async () => {
+  const msg = document.getElementById("reportMsg");
+  msg.textContent = "";
+  try {
+    if (MANUAL) throw new Error();
+    const res = await fetch("api/report");
+    if (!res.ok || !res.headers.get("Content-Type")?.startsWith("text/markdown")) throw new Error();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = "pickle-credit-report.md";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch {
+    msg.textContent = "app.py가 함께 있을 때 저장할 수 있습니다.";
+  }
 });
 
 async function refreshLive() {

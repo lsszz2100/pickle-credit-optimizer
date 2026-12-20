@@ -26,7 +26,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 import yaml
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, Response, jsonify, send_from_directory
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ACTIONS_DIR = "/workspace/scheduled-actions"
@@ -121,7 +121,7 @@ def _weekday_count(text) -> int:
     count = len(named) + len(cjk) + len(numeric)
     return max(1, count)
 
-_TIME_RE = re.compile(r"(\d{1,2})\s*[:시]\s*(\d{2})?")
+_TIME_RE = re.compile(r"(?<!\d)(\d{1,2})(?:\s*[:시]\s*(?:\d{2})?(?::\d{2})?|(?=\s*,\s*\d{1,2}\s*[:시]))")
 _INTERVAL_RE = re.compile(r"(\d+)\s*(m|min|mins|minute|minutes|분|h|hr|hrs|hour|hours|시간|d|day|days|일)?")
 _DATE_RE = re.compile(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})")
 
@@ -844,9 +844,85 @@ def empty_payload(root=None, error: bool = False) -> dict:
     }
 
 
+def _md_text(value) -> str:
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", str(value if value is not None else ""))[:100]
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"([\\|\[\]`*_~])", r"\\\1", text)
+
+
+def build_report(data: dict) -> str:
+    data = data or {}
+    scan = data.get("scan") or {}
+    history = data.get("history") or {}
+    timetable = data.get("timetable") or {}
+    simulator = data.get("simulator") or {}
+    lines = [
+        "# 피클 루틴 크레딧 절약 진단 리포트", "",
+        f"- 진단 시각 {_md_text(scan.get('checked_at') or '없음')}",
+        f"- 스캔 루틴 {_md_text(data.get('total', scan.get('routines', 0)))}개",
+        f"- 사전 체크 적용 {_md_text(data.get('optimized', 0))}개",
+        f"- 최근 30일 무료 방어 {_md_text(history.get('saved_30d', 0))}회",
+        f"- 최근 30일 실제 AI 실행 {_md_text(history.get('ai_30d', 0))}회",
+    ]
+    if scan.get("ok") is False:
+        lines.append("- 루틴 폴더를 스캔하지 못했습니다.")
+
+    def section(title, rows):
+        lines.extend(["", f"## {title}", ""])
+        lines.extend(rows or ["- 없음"])
+
+    def table(title, items, headers, keys):
+        rows = []
+        if items:
+            rows = [f"| {headers} |", "|" + " --- |" * len(keys)]
+            for item in items:
+                cells = (_md_text(item.get(key, "")) for key in keys)
+                rows.append("| " + " | ".join(cells) + " |")
+        section(title, rows)
+
+    table("우선 도입 추천", data.get("candidates"), "루틴명 | 성격 | 예상 월 절약(회) | 처방",
+          ("name", "kind", "saveMonthly", "tip"))
+    table("고비용 브라우저 루틴 (API 전환)", data.get("heavy"), "루틴명 | 월 유닛 | API 대안",
+          ("name", "monthly_units", "api_alt"))
+    table("위험성 · 오류 경고", data.get("risks"), "루틴명 | 경고 | 사유", ("name", "badge", "reason"))
+    table("안 도는 루틴 정리", data.get("stale"), "루틴명 | 상태 | 사유", ("name", "badge", "reason"))
+    table("자주 도는 루틴 추가 절약", data.get("frequent"), "루틴명 | 일 절약 유닛 | 처방",
+          ("name", "save_units", "tip"))
+    table("7일 방어 히스토리", history.get("days"), "날짜 | 무료 방어 | 실제 AI 실행",
+          ("day", "saved", "ai"))
+
+    hours = []
+    peaks = [f"{_md_text(p.get('hour'))}시({_md_text(p.get('count'))}개)"
+             for p in timetable.get("peaks") or []]
+    if peaks:
+        hours.append("- 혼잡 시간대 " + ", ".join(peaks))
+    if timetable.get("quiet_hours"):
+        hours.append("- 여유 시간대 " + ", ".join(f"{_md_text(h)}시" for h in timetable["quiet_hours"]))
+    section("24시간 몰림", hours)
+    section("시뮬레이터 요약", [
+        f"- {label} {_md_text(simulator[key])} 유닛"
+        for key, label in (("total_daily_units", "일일 소모"), ("max_save_units", "일일 최대 절약"))
+        if key in simulator
+    ])
+    return "\n".join(lines) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # 6. 라우트
 # ---------------------------------------------------------------------------
+
+
+@app.get("/api/report")
+def api_report():
+    try:
+        report = build_report(api_load())
+    except Exception:
+        report = build_report(empty_payload(error=True))
+    stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M")
+    return Response(report, content_type="text/markdown; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="pickle-credit-report-{stamp}.md"',
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @app.get("/api/load")
