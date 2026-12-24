@@ -267,6 +267,8 @@
   .kpi-note { margin: 0; font-size: 12px; color: var(--muted); padding: 0 2px; }
 
   /* ---------- 리스트 ---------- */
+  #tab-mine > .btn-row { flex-wrap: wrap; }
+  #scenarioList .routine-body { flex: 1 1 240px; }
   .list { display: grid; gap: 8px; }
   .item {
     display: flex; align-items: flex-start; gap: 10px;
@@ -557,6 +559,8 @@
   <div id="tab-mine" class="stack">
     <div class="btn-row">
       <button type="button" class="btn btn-ghost" id="reportBtn">Markdown 리포트 저장</button>
+      <button type="button" class="btn btn-ghost" id="reportCsvBtn">CSV 저장</button>
+      <button type="button" class="btn btn-ghost" id="reportJsonBtn">JSON 저장</button>
       <span class="sub" id="reportMsg" role="status"></span>
     </div>
 
@@ -723,6 +727,11 @@
 
   <!-- ================= TAB 3 : 시뮬레이터 ================= -->
   <div id="tab-sim" class="stack hidden">
+    <section class="card">
+      <h2 class="card-title">시나리오 비교</h2>
+      <div class="list" id="scenarioList"></div>
+      <div class="sub" role="status" id="scenarioMsg"></div>
+    </section>
     <div class="dash equal">
       <section class="card">
         <div class="card-head">
@@ -744,9 +753,9 @@
 
       <section class="card">
         <div class="card-head">
-          <h2 class="card-title"><span class="eyebrow">apply</span>최적화를 적용할 루틴</h2>
+          <h2 class="card-title"><span class="eyebrow">apply</span>최적화에서 제외할 루틴</h2>
         </div>
-        <p class="hint" style="margin-bottom:10px;">절약 효과가 있는 루틴은 기본으로 켜 두었습니다. 이번에 건드리지 않을 루틴만 체크를 끄세요.</p>
+        <p class="hint" style="margin-bottom:10px;">일일 소모 상위 12개입니다. 이번에 건드리지 않을 루틴만 체크하세요. 시나리오는 전체 루틴에 적용됩니다.</p>
         <div id="simTopList" class="list"></div>
       </section>
     </div>
@@ -818,7 +827,7 @@ const selectedHeavyIds = new Set();
 const selectedStaleIds = new Set();
 const selectedPresetIdx = new Set();
 const simDisabledIds = new Set();
-let simSeeded = false;
+
 
 // 탭 전환
 const PANELS = ["mine", "history", "sim", "presets"];
@@ -1150,35 +1159,83 @@ function renderHistory() {
   }
 }
 
-function renderSimulator() {
+const scenarioRules = new Map([
+  ["current", ["현재 그대로", "지금의 실행 방식을 유지합니다.", () => false]],
+  ["candidates", ["추천 루틴 최적화", "사전 체크가 없는 추천 루틴에 적용합니다.", x => !x.has_check && x.is_cand]],
+  ["browser", ["고비용 루틴부터", "고비용 또는 무게 5 이상인 루틴에 적용합니다.", x => x.tier === "heavy" || num(x.weight) >= 5]],
+  ["all", ["가능한 전부 적용", "절약 가능한 모든 루틴에 적용합니다.", () => true]]
+]);
+const rounded = (value, scale = 10) => Math.round(value * scale + 1e-9) / scale;
+const eligible = x => num(x.saved_units_if_opt) > 0;
+const daily = x => Math.max(0, num(x.daily_units));
+
+function computeScenarios(items) {
+  const current = items.reduce((s, x) => s + daily(x), 0);
+  const moves = items.filter(eligible).sort((a,b) => b.saved_units_if_opt - a.saved_units_if_opt);
+  return Array.from(scenarioRules, ([id, [title, desc, matches]]) => {
+    const selected = moves.filter(matches);
+    const saved = selected.reduce((s,x) => s + num(x.saved_units_if_opt), 0);
+    const after = rounded(Math.max(0, current - saved), 100);
+    return {id, title, desc, daily_units: rounded(after), saved_units: rounded(saved),
+      saved_pct: current ? rounded(saved * 100 / current, 1) : 0,
+      life: after ? rounded(current / after, 100) : null, monthly_saved: rounded(saved * 30),
+      routines: selected.length, top_moves: selected.slice(0,3).map(x => x.name)};
+  });
+}
+
+let selectedScenario = "all";
+const scenarioList = document.getElementById("scenarioList");
+function renderScenarios(items) {
+  const rows = STATE.scenarios?.length ? STATE.scenarios : computeScenarios(items);
+  scenarioList.innerHTML = rows.filter(r => scenarioRules.has(r.id)).map(r => {
+    const active = selectedScenario === r.id;
+    return `<div class="routine-item" style="flex-wrap:wrap;overflow-wrap:anywhere">
+      <div class="routine-body"><b>${esc(r.title)}</b> ${active ? '<span class="badge badge-ok">선택됨</span>' : ""}
+        <div class="routine-meta">${esc(r.desc)}</div>
+        <div>일일 ${num(r.daily_units)} 유닛 · 절약 ${num(r.saved_units)} 유닛 (${num(r.saved_pct)}%, 월 ${num(r.monthly_saved)} 유닛)</div>
+        <div>크레딧 수명 ${r.life == null ? "—" : num(r.life).toFixed(2)+"배"} · 적용 ${num(r.routines)}개</div>
+        <div class="routine-meta">${esc(r.top_moves?.join(", "))}</div>
+      </div><button type="button" class="btn ${active ? "btn-primary" : "btn-ghost"}"
+        aria-pressed="${active}" data-scenario="${esc(r.id)}">이 시나리오 적용</button></div>`;
+  }).join("");
+}
+
+scenarioList.addEventListener("click", event => {
+  const id = event.target.closest("button[data-scenario]")?.dataset.scenario;
+  if (!scenarioRules.has(id)) return;
+  const [title, , matches] = scenarioRules.get(id);
+  selectedScenario = id;
+  simDisabledIds.clear();
+  for (const x of STATE.simulator.all_items) {
+    if (!eligible(x) || !matches(x)) simDisabledIds.add(x.id);
+  }
+  renderSimulator();
+  document.getElementById("scenarioMsg").textContent = title + " 시나리오를 적용했습니다.";
+});
+
+function renderSimulator(event) {
   const sim = STATE.simulator || { total_daily_units: 0, all_items: [] };
   const items = sim.all_items || [];
   const budget = Number(document.getElementById("budgetRange").value);
   document.getElementById("budgetVal").textContent = budget;
 
-  // 처음 열 때는 절약 효과가 있는 루틴을 모두 켜 둔 상태로 보여 준다.
-  if (!simSeeded && items.length) {
-    items.forEach(x => { if (x.saved_units_if_opt > 0.1) simDisabledIds.add(x.id); });
-    simSeeded = true;
-  }
-
-  const curUnits = items.reduce((s, x) => s + num(x.daily_units), 0);
+  if (event?.type !== "input") renderScenarios(items);
+  const curUnits = items.reduce((s, x) => s + daily(x), 0);
   const afterUnits = items.reduce((s, x) => {
-    if (simDisabledIds.has(x.id)) return s + Math.max(0, num(x.daily_units) - num(x.saved_units_if_opt));
-    return s + num(x.daily_units);
+    const saved = simDisabledIds.has(x.id) || !eligible(x) ? 0 : num(x.saved_units_if_opt);
+    return s + Math.max(0, daily(x) - saved);
   }, 0);
-
-  const curRound = Math.round(curUnits * 10) / 10;
-  const afterRound = Math.round(afterUnits * 10) / 10;
-  const lifeRatio = afterRound > 0 && curRound > 0 ? (curRound / afterRound).toFixed(2) : "1.00";
+  const curRound = rounded(curUnits);
+  const afterRound = rounded(afterUnits);
+  const lifeRatio = afterUnits > 0 ? rounded(curUnits / afterUnits, 100).toFixed(2) + "x" : "—";
 
   document.getElementById("simCurUnits").textContent = curRound;
   document.getElementById("simAfterUnits").textContent = afterRound;
-  document.getElementById("simLife").textContent = lifeRatio + "x";
+  document.getElementById("simLife").textContent = lifeRatio;
 
-  const pct = budget > 0 ? Math.min(100, Math.round((afterRound / budget) * 100)) : 0;
+  const pct = budget > 0 ? Math.round((afterRound / budget) * 100) : 0;
   const fill = document.getElementById("meterFill");
-  fill.style.width = pct + "%";
+  fill.style.width = Math.min(100, pct) + "%";
   fill.classList.toggle("over", afterRound > budget);
 
   const verdict = document.getElementById("simVerdict");
@@ -1187,14 +1244,14 @@ function renderSimulator() {
     verdict.textContent = `일일 예산의 ${pct}% 사용 중 — 안정적으로 버팁니다.`;
   } else {
     verdict.style.color = "var(--danger)";
-    verdict.textContent = `예산 초과 (${pct}%) — 왼쪽에서 최적화할 루틴을 조정해 보세요.`;
+    verdict.textContent = `예산 초과 (${pct}%) — 최적화할 루틴을 조정해 보세요.`;
   }
 
   const topEl = document.getElementById("simTopList");
   const topList = items.slice(0, 12);
   topEl.innerHTML = topList.map(x => {
-    const ck = simDisabledIds.has(x.id);
-    const canSave = num(x.saved_units_if_opt) > 0.1;
+    const canSave = eligible(x);
+    const ck = !canSave || simDisabledIds.has(x.id);
     const tag = x.has_check ? `<span class="badge badge-ok">check.sh 적용됨</span>` : `<span class="badge badge-heavy">${num(x.weight, 1)}x</span>`;
     return `
       <label class="routine-item ${ck ? "checked" : ""}" data-id="${esc(x.id)}">
@@ -1213,6 +1270,8 @@ function renderSimulator() {
       const id = el.dataset.id;
       if (e.target.checked) simDisabledIds.add(id);
       else simDisabledIds.delete(id);
+      selectedScenario = null;
+      document.getElementById("scenarioMsg").textContent = "직접 선택한 조합입니다.";
       renderSimulator();
     });
   });
@@ -1411,6 +1470,7 @@ function computeManualState() {
     history: { days: [], saved_30d: 0, ai_30d: 0 },
     timetable: { hourly, peaks, quiet_hours: quiet },
     heavy,
+    scenarios: computeScenarios(items),
     simulator: {
       total_daily_units: Math.round(items.reduce((s, x) => s + x.daily_units, 0) * 10) / 10,
       max_save_units: Math.round(items.reduce((s, x) => s + Math.max(0, x.saved_units_if_opt), 0) * 10) / 10,
@@ -1449,6 +1509,9 @@ function renderManualList() {
 }
 
 function applyManualState() {
+  simDisabledIds.clear();
+  selectedScenario = "all";
+  document.getElementById("scenarioMsg").textContent = "";
   Object.assign(STATE, computeManualState());
   renderMine();
   renderHistory();
@@ -1505,22 +1568,27 @@ document.getElementById("mClear").addEventListener("click", () => {
   applyManualState();
 });
 
-document.getElementById("reportBtn").addEventListener("click", async () => {
+async function downloadReport(format) {
+  const types = {md: "text/markdown", csv: "text/csv", json: "application/json"};
   const msg = document.getElementById("reportMsg");
   msg.textContent = "";
   try {
     if (MANUAL) throw new Error();
-    const res = await fetch("api/report");
-    if (!res.ok || !res.headers.get("Content-Type")?.startsWith("text/markdown")) throw new Error();
+    const res = await fetch("api/report?format=" + format);
+    if (!res.ok || res.headers.get("Content-Type")?.split(";")[0] !== types[format]) throw new Error();
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await res.blob());
-    link.download = "pickle-credit-report.md";
+    link.download = "pickle-credit-report." + format;
     link.click();
+    msg.textContent = format.toUpperCase() + " 다운로드를 시작했습니다.";
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   } catch {
     msg.textContent = "app.py가 함께 있을 때 저장할 수 있습니다.";
   }
-});
+}
+for (const [id, format] of [["reportBtn","md"], ["reportCsvBtn","csv"], ["reportJsonBtn","json"]]) {
+  document.getElementById(id).addEventListener("click", () => downloadReport(format));
+}
 
 async function refreshLive() {
   let live = false;

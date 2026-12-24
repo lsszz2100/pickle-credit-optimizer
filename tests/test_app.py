@@ -156,8 +156,8 @@ class TestReport(Base):
 
     def test_missing_keys(self):
         report = credit.build_report({})
-        self.assertEqual(report.count("## "), 8)
-        self.assertEqual(report.count("- 없음"), 8)
+        self.assertEqual(report.count("## "), 9)
+        self.assertEqual(report.count("- 없음"), 9)
 
     def test_escape(self):
         report = credit.build_report({

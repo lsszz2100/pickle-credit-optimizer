@@ -20,13 +20,16 @@
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
+import math
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
 
 import yaml
-from flask import Flask, Response, jsonify, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ACTIONS_DIR = "/workspace/scheduled-actions"
@@ -788,7 +791,7 @@ def api_load(now=None, root=None) -> dict:
     )[:3]
     quiet = [h for h in range(6, 22) if hourly[h] == 0][:5]
 
-    return {
+    result = {
         "scan": {
             "dir": root,
             "ok": root_ok,
@@ -817,6 +820,8 @@ def api_load(now=None, root=None) -> dict:
             "all_items": items,
         },
     }
+    result["scenarios"] = build_scenarios(result)
+    return result
 
 
 def empty_payload(root=None, error: bool = False) -> dict:
@@ -840,8 +845,107 @@ def empty_payload(root=None, error: bool = False) -> dict:
         "stale": [],
         "frequent": [],
         "risks": [],
+        "scenarios": [],
         "simulator": {"total_daily_units": 0, "max_save_units": 0, "all_items": []},
     }
+
+
+def _number(value):
+    try:
+        n = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    # Leave headroom for aggregation, percentages and CSV cell length.
+    return n if 0 <= n < 1e100 and not isinstance(value, bool) else 0
+
+
+def _items(data):
+    sim = data.get("simulator") if isinstance(data, dict) else None
+    rows = sim.get("all_items") if isinstance(sim, dict) else None
+    return [x for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
+
+
+def _rounded(value, places=0):
+    scale = 10 ** places
+    result = math.floor(value * scale + 0.5 + 1e-9)
+    return result / scale if places else result
+
+
+def build_scenarios(data: dict) -> list[dict]:
+    items = _items(data)
+    current = sum(_number(x.get("daily_units")) for x in items)
+    moves = [(_number(x.get("saved_units_if_opt")), x) for x in items]
+    moves.sort(key=lambda pair: -pair[0])
+    presets = [
+        ("current", "현재 그대로", "지금의 실행 방식을 유지합니다.", lambda x: False),
+        ("candidates", "추천 루틴 최적화", "사전 체크가 없는 추천 루틴에 적용합니다.",
+         lambda x: not x.get("has_check") and x.get("is_cand")),
+        ("browser", "고비용 루틴부터", "고비용 또는 무게 5 이상인 루틴에 적용합니다.",
+         lambda x: x.get("tier") == "heavy" or _number(x.get("weight")) >= 5),
+        ("all", "가능한 전부 적용", "절약 가능한 모든 루틴에 적용합니다.", lambda x: True),
+    ]
+    result = []
+    for key, title, desc, matches in presets:
+        selected = [(n, x) for n, x in moves if n and matches(x)]
+        saved = sum(n for n, _ in selected)
+        after = _rounded(max(0, current - saved), 2)
+        result.append({
+            "id": key, "title": title, "desc": desc,
+            "daily_units": _rounded(after, 1), "saved_units": _rounded(saved, 1),
+            "saved_pct": _rounded(saved * 100 / current) if current else 0,
+            "life": _rounded(current / after, 2) if after else None,
+            "monthly_saved": _rounded(saved * 30, 1), "routines": len(selected),
+            "top_moves": [str(x.get("name") or "") for _, x in selected[:3]],
+        })
+    return result
+
+
+def _export_text(value):
+    text = str(value)
+    text = re.sub(r"(?i)(?<![\w/])(?:[a-z]:[\\/]|/(?!/))\S+", "[path]", text)
+    assignment = r"\b(?:(?i:\w*(?:token|secret|password|api_?key))\s*[:=]|[A-Z_][A-Z_0-9]*\s*=)\s*\S+"
+    return re.sub(assignment, "[hidden]", text)
+
+
+def build_report_json(data: dict) -> str:
+    private = re.compile(r"^(dir|env|environ|environment|path)$|token|secret|password|api_?key", re.I)
+
+    def clean(value):
+        if isinstance(value, dict):
+            return {_export_text(k): clean(v) for k, v in value.items() if not private.search(str(k))}
+        if isinstance(value, list):
+            return [clean(v) for v in value]
+        if value is None or isinstance(value, (int, float)):
+            return value
+        return _export_text(value)
+
+    report = clean(data)
+    if "scenarios" not in report:
+        report["scenarios"] = build_scenarios(report)
+    return json.dumps(report, ensure_ascii=False, indent=2, default=str)
+
+
+def build_report_csv(data: dict) -> str:
+    def cell(value):
+        text = _export_text(value or "")
+        if text.lstrip(" ").startswith(("=", "+", "-", "@", "\t", "\r", "\n")):
+            text = "'" + text
+        return text[:200]
+
+    out = io.StringIO(newline="")
+    out.write("\ufeff")
+    writer = csv.writer(out)
+    writer.writerow(["루틴명", "성격", "사전체크", "작업무게", "하루실행", "실측실행률(%)",
+                     "일일유닛", "최적화시절약유닛", "권장단계"])
+    for x in sorted(_items(data), key=lambda row: -_number(row.get("daily_units"))):
+        checked = x.get("has_check")
+        stage = ("check.sh 적용됨" if checked else "고비용" if x.get("tier") == "heavy"
+                 else "후보" if x.get("is_cand") else "일반")
+        writer.writerow([cell(x.get("name")), cell(x.get("kind")), "Y" if checked else "N",
+                         _number(x.get("weight")), _number(x.get("runs_per_day")),
+                         _rounded(_number(x.get("exec_rate")) * 100), _number(x.get("daily_units")),
+                         _number(x.get("saved_units_if_opt")), stage])
+    return out.getvalue()
 
 
 def _md_text(value) -> str:
@@ -904,6 +1008,11 @@ def build_report(data: dict) -> str:
         for key, label in (("total_daily_units", "일일 소모"), ("max_save_units", "일일 최대 절약"))
         if key in simulator
     ])
+    section("시나리오 비교", [
+        f"- {_md_text(x['title'])} · 일일 {x['daily_units']} 유닛 · 절약 {x['saved_units']} "
+        f"· 수명 {str(x['life']) + '배' if x['life'] is not None else '—'} · 월 절약 {x['monthly_saved']}"
+        for x in data.get("scenarios") or []
+    ])
     return "\n".join(lines) + "\n"
 
 
@@ -914,13 +1023,19 @@ def build_report(data: dict) -> str:
 
 @app.get("/api/report")
 def api_report():
+    formats = {"md": (build_report, "text/markdown"), "csv": (build_report_csv, "text/csv"),
+               "json": (build_report_json, "application/json")}
+    fmt = request.args.get("format", "md")
+    if fmt not in formats:
+        return jsonify(error="지원하지 않는 형식입니다."), 400
+    builder, mime = formats[fmt]
     try:
-        report = build_report(api_load())
+        report = builder(api_load())
     except Exception:
-        report = build_report(empty_payload(error=True))
+        report = builder(empty_payload(error=True))
     stamp = datetime.now(TZ).strftime("%Y%m%d-%H%M")
-    return Response(report, content_type="text/markdown; charset=utf-8", headers={
-        "Content-Disposition": f'attachment; filename="pickle-credit-report-{stamp}.md"',
+    return Response(report, content_type=f"{mime}; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="pickle-credit-report-{stamp}.{fmt}"',
         "X-Content-Type-Options": "nosniff",
     })
 
