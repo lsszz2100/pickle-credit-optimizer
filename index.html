@@ -240,6 +240,11 @@
     box-shadow: var(--shadow-md);
     min-width: 0;
   }
+  .health-score { font: 700 36px var(--mono); color: var(--emerald); }
+  #healthBody progress { display: block; width: 100%; height: 12px; accent-color: var(--emerald); margin: 6px 0; }
+  .health-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 48px; gap: 10px; align-items: center; font-size: 12px; }
+  .health-row span { width: 8em; }
+  .health-row b { text-align: right; font-family: var(--mono); }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
   .card-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
   .card-title .eyebrow { display: block; font-family: var(--mono); font-size: 10.5px; font-weight: 600; color: var(--emerald); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px; }
@@ -557,6 +562,10 @@
 
   <!-- ================= TAB 1 : 진단 ================= -->
   <div id="tab-mine" class="stack">
+    <section class="card" id="healthCard">
+      <h2 class="card-title"><span class="eyebrow">Routine Health Score</span>루틴 건강 점수</h2>
+      <div id="healthBody"></div>
+    </section>
     <div class="btn-row">
       <button type="button" class="btn btn-ghost" id="reportBtn">Markdown 리포트 저장</button>
       <button type="button" class="btn btn-ghost" id="reportCsvBtn">CSV 저장</button>
@@ -896,7 +905,77 @@ function promptSafe(value, max) {
     .trim();
 }
 
+function computeHealth(data) {
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  const rows = value => Array.isArray(value) ? value : [];
+  // Python round와 같이 정확히 절반이면 짝수로 반올림한다.
+  const ratio = (max, n, d) => {
+    if (!d) return 0;
+    const value = max * n / d;
+    const floor = Math.floor(value);
+    return value - floor === 0.5 ? floor + floor % 2 : Math.round(value);
+  };
+  const total = count(data?.total);
+  const optimized = Math.min(total, count(data?.optimized));
+  const saved = count(data?.history?.saved_30d);
+  const runs = saved + count(data?.history?.ai_30d);
+  const peak = count(rows(data?.timetable?.peaks)[0]?.count);
+  const cleanup = rows(data?.stale).length + rows(data?.risks).filter(r => r?.level === "high").length;
+  const frequent = rows(data?.frequent).length;
+  const remaining = n => Math.max(0, 15 - 5 * n);
+  const factors = [], tips = {};
+  function add(id, label, points, max, detail, tip) {
+    factors.push({id, label, points: total ? points : 0, max, detail});
+    tips[id] = tip;
+  }
+  add("coverage", "체크 커버리지", ratio(30, optimized, total), 30,
+    `${total}개 중 ${optimized}개 적용`, "사전 체크가 없는 루틴부터 살펴보세요.");
+  add("defense", "방어율", ratio(25, saved, runs), 25,
+    runs ? `최근 30일 ${runs}회 중 ${saved}회 방어` : "최근 30일 실행 기록 없음",
+    runs ? "변경이 없을 때 AI 호출을 건너뛰도록 설정해 보세요." : "실행 기록이 쌓이면 방어율을 확인해 보세요.");
+  add("spread", "몰림 분산", !peak ? 15 : peak <= 2 ? 12 : peak <= 4 ? 8 : 4, 15,
+    `가장 붐비는 시간대 ${peak}개`, "같은 시간에 몰린 루틴을 한산한 시간대로 옮겨 보세요.");
+  add("cleanup", "정리 상태", remaining(cleanup), 15,
+    `정리 대상과 고위험 경고 ${cleanup}건`, "정리 대상 루틴과 고위험 경고를 확인하세요.");
+  add("frequency", "잦은 실행 관리", remaining(frequent), 15,
+    `잦은 실행 ${frequent}개`, "자주 실행하는 루틴의 간격을 늘려 보세요.");
+
+  const score = factors.reduce((sum, f) => sum + f.points, 0);
+  const grade = score >= 90 ? "S" : score >= 75 ? "A" : score >= 60 ? "B" : score >= 40 ? "C" : "D";
+  const weakest = factors.reduce((a, b) => a.points / a.max <= b.points / b.max ? a : b);
+  let headline = `${weakest.label} 항목부터 개선해 보세요.`;
+  let top_tip = tips[weakest.id];
+  if (!total) {
+    headline = "진단할 활성 루틴이 없어요.";
+    top_tip = "루틴을 추가하고 다시 진단해 보세요.";
+  } else if (score === 100) {
+    headline = "다섯 항목 모두 만점이에요!";
+    top_tip = "지금처럼 주기적으로 실행 기록을 확인하세요.";
+  }
+  return {score, grade, headline, factors, top_tip};
+}
+
+function renderHealth(health, manual = false) {
+  const bounded = (n, max) => Math.max(0, Math.min(max, num(n)));
+  const score = bounded(health.score, 100);
+  document.getElementById("healthBody").innerHTML = `
+    <div><strong class="health-score">${score}</strong> / 100점
+      <span class="badge badge-save">${esc(health.grade)}등급</span></div>
+    <progress max="100" value="${score}" aria-label="루틴 건강 점수"></progress>
+    <p class="hint">${esc(health.headline)}</p>
+    ${manual ? '<p class="hint">수동 모드는 실행 기록이 없어 방어율을 0점으로 계산합니다.</p>' : ""}
+    ${health.factors.map(f => {
+      const max = Math.max(1, bounded(f.max, 100));
+      const points = bounded(f.points, max);
+      return `<div class="health-row" title="${esc(f.detail)}">
+        <span>${esc(f.label)}</span><progress aria-label="${esc(f.label)}" max="${max}" value="${points}"></progress>
+        <b>${points}/${max}</b></div>`;
+    }).join("")}
+    <div class="routine-tip">${esc(health.top_tip)}</div>`;
+}
+
 function renderMine() {
+  renderHealth(STATE.health || computeHealth(STATE), STATE.scan?.mode === "manual");
   animateNumber(document.getElementById("statTotal"), STATE.total);
   animateNumber(document.getElementById("statOpt"), STATE.optimized);
   animateNumber(document.getElementById("statCand"), (STATE.candidates || []).length);
@@ -1381,7 +1460,13 @@ function loadManual() {
   try {
     const raw = localStorage.getItem(MANUAL_KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    manualRoutines = Array.isArray(arr) ? arr.filter(r => r && r.name) : [];
+    manualRoutines = Array.isArray(arr) ? arr.filter(r => r && typeof r.name === "string" && r.name.trim())
+      .map(r => ({
+        name: r.name, hasCheck: r.hasCheck === true,
+        period: typeof r.period === "string" && Object.hasOwn(PERIOD, r.period) ? r.period : "1h",
+        kind: typeof r.kind === "string" && Object.hasOwn(KIND, r.kind) ? r.kind : "mail",
+        hour: Number.isInteger(r.hour) && r.hour >= 0 && r.hour <= 23 ? r.hour : null
+      })) : [];
   } catch (e) { manualRoutines = []; }
 }
 function saveManual() {
@@ -1391,7 +1476,7 @@ function saveManual() {
 function computeManualState() {
   const hourly = Array(24).fill(0);
   const hourlyNames = Array.from({ length: 24 }, () => []);
-  const candidates = [], heavy = [], items = [];
+  const candidates = [], heavy = [], items = [], frequent = [], risks = [];
   let optimized = 0, always = 0;
 
   manualRoutines.forEach((r, i) => {
@@ -1407,7 +1492,15 @@ function computeManualState() {
     const savedIfOpt = Math.max(0, daily - perDay * potentialRate * potentialWeight);
 
     if (r.hasCheck) optimized++;
-    if (typeof r.hour === "number" && r.hour >= 0 && r.hour <= 23) {
+    if (perDay >= 4 && exec >= 0.3) {
+      frequent.push({name: r.name, save_units: Math.round(daily * 5) / 10,
+        tip: "실행 간격을 두 배로 늘리거나 모아서 처리해 보세요."});
+    }
+    if (perDay >= 24 && !r.hasCheck) {
+      risks.push({name: r.name, level: "high", badge: "크레딧 급감 위험",
+        reason: "사전 체크가 없어 매번 AI를 호출합니다."});
+    }
+    if (Number.isInteger(r.hour) && r.hour >= 0 && r.hour <= 23) {
       hourly[r.hour] += 1;
       if (hourlyNames[r.hour].length < 6) hourlyNames[r.hour].push(r.name);
     }
@@ -1461,7 +1554,8 @@ function computeManualState() {
   const quiet = [];
   for (let h = 6; h < 22 && quiet.length < 5; h++) if (!hourly[h]) quiet.push(h);
 
-  return {
+  const state = {
+    stale: [], frequent, risks,
     scan: { mode: "manual", ok: true },
     total: manualRoutines.length,
     optimized,
@@ -1477,6 +1571,8 @@ function computeManualState() {
       all_items: items
     }
   };
+  state.health = computeHealth(state);
+  return state;
 }
 
 function renderManualList() {

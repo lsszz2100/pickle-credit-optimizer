@@ -27,6 +27,7 @@ Each time the app opens it re-reads the `scheduled-actions/` folder in your own 
 |---|---|
 | **My routines** | Ranks routines without a pre-check (`check.sh`) as savings candidates and produces the command to apply to the selected one. For heavy routines that open a browser every time, it also suggests switching to an API or a script. |
 | **Defence & pile-up** | A bar chart of the last 7 days — **free defence (zero-cost skips) vs actual AI runs** — with the 30-day total and the measured defence rate. Shows the top three hours where fixed-time routines pile up, and the quiet hours. |
+| **Routine Health Score** | See a score out of 100, a grade from S to D, and a tip for the weakest of five areas in live or manual mode. |
 | **Simulator** | Computes daily units per routine as `runs per day × measured run rate × task weight`, and shows by how much credit lifetime grows when optimization is on. |
 | **Scenario presets** | Compare daily usage and monthly savings for the current setup, recommended routines, high-cost routines or all available optimizations. |
 | **CSV/JSON/Markdown reports** | Save a local scan as a Markdown summary, a CSV table of routines or JSON with scenarios. |
@@ -89,6 +90,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 The tests cover seven schedule notations, broken YAML, missing metadata, missing folder, symbolic-link escape, `once` / `interval` / `weekly` arithmetic, year-end date boundaries, excluding paused routines, Korean and English keyword classification, and calculation invariants (never negative, rate between 0 and 1).
+Health score tests cover grade boundaries, malformed input, Markdown and JSON reports, and Python–JavaScript parity when Node.js is available.
 
 ## License
 

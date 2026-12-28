@@ -586,6 +586,64 @@ def scan_routine(path: str) -> dict:
     }
 
 
+def build_health(data: dict) -> dict:
+    def mapping(value):
+        return value if isinstance(value, dict) else {}
+
+    def rows(value):
+        return value if isinstance(value, list) else []
+
+    def count(value):
+        if type(value) in (int, float) and 0 <= value <= 2**53 - 1 and int(value) == value:
+            return int(value)
+        return 0
+
+    data = mapping(data)
+    total = count(data.get("total"))
+    optimized = min(total, count(data.get("optimized")))
+    history = mapping(data.get("history"))
+    saved = count(history.get("saved_30d"))
+    runs = saved + count(history.get("ai_30d"))
+    peaks = rows(mapping(data.get("timetable")).get("peaks"))
+    peak = count(mapping(peaks[0]).get("count")) if peaks else 0
+    cleanup = len(rows(data.get("stale"))) + sum(
+        mapping(r).get("level") == "high" for r in rows(data.get("risks"))
+    )
+    frequent = len(rows(data.get("frequent")))
+    factors, tips = [], {}
+
+    def remaining(n):
+        return max(0, 15 - 5 * n)
+
+    def add(key, label, points, maximum, detail, tip):
+        factors.append({"id": key, "label": label, "points": points if total else 0,
+                        "max": maximum, "detail": detail})
+        tips[key] = tip
+
+    add("coverage", "체크 커버리지", round(30 * optimized / total) if total else 0, 30,
+        f"{total}개 중 {optimized}개 적용", "사전 체크가 없는 루틴부터 살펴보세요.")
+    add("defense", "방어율", round(25 * saved / runs) if runs else 0, 25,
+        f"최근 30일 {runs}회 중 {saved}회 방어" if runs else "최근 30일 실행 기록 없음",
+        "변경이 없을 때 AI 호출을 건너뛰도록 설정해 보세요." if runs else "실행 기록이 쌓이면 방어율을 확인해 보세요.")
+    add("spread", "몰림 분산", 15 if not peak else 12 if peak <= 2 else 8 if peak <= 4 else 4, 15,
+        f"가장 붐비는 시간대 {peak}개", "같은 시간에 몰린 루틴을 한산한 시간대로 옮겨 보세요.")
+    add("cleanup", "정리 상태", remaining(cleanup), 15,
+        f"정리 대상과 고위험 경고 {cleanup}건", "정리 대상 루틴과 고위험 경고를 확인하세요.")
+    add("frequency", "잦은 실행 관리", remaining(frequent), 15,
+        f"잦은 실행 {frequent}개", "자주 실행하는 루틴의 간격을 늘려 보세요.")
+
+    score = sum(f["points"] for f in factors)
+    grade = next(g for limit, g in [(90, "S"), (75, "A"), (60, "B"), (40, "C"), (0, "D")] if score >= limit)
+    weakest = min(factors, key=lambda f: f["points"] / f["max"])
+    headline = f"{weakest['label']} 항목부터 개선해 보세요."
+    tip = tips[weakest["id"]]
+    if not total:
+        headline, tip = "진단할 활성 루틴이 없어요.", "루틴을 추가하고 다시 진단해 보세요."
+    elif score == 100:
+        headline, tip = "다섯 항목 모두 만점이에요!", "지금처럼 주기적으로 실행 기록을 확인하세요."
+    return {"score": score, "grade": grade, "headline": headline, "factors": factors, "top_tip": tip}
+
+
 def api_load(now=None, root=None) -> dict:
     now_utc = now.astimezone(timezone.utc) if now else datetime.now(timezone.utc)
     now_local = now_utc.astimezone(TZ)
@@ -820,13 +878,14 @@ def api_load(now=None, root=None) -> dict:
             "all_items": items,
         },
     }
+    result["health"] = build_health(result)
     result["scenarios"] = build_scenarios(result)
     return result
 
 
 def empty_payload(root=None, error: bool = False) -> dict:
     root = root or actions_dir()
-    return {
+    result = {
         "scan": {
             "dir": root,
             "ok": False if error else os.path.isdir(root),
@@ -848,6 +907,8 @@ def empty_payload(root=None, error: bool = False) -> dict:
         "scenarios": [],
         "simulator": {"total_daily_units": 0, "max_save_units": 0, "all_items": []},
     }
+    result["health"] = build_health(result)
+    return result
 
 
 def _number(value):
@@ -920,6 +981,7 @@ def build_report_json(data: dict) -> str:
         return _export_text(value)
 
     report = clean(data)
+    report["health"] = build_health(data)
     if "scenarios" not in report:
         report["scenarios"] = build_scenarios(report)
     return json.dumps(report, ensure_ascii=False, indent=2, default=str)
@@ -983,6 +1045,14 @@ def build_report(data: dict) -> str:
                 cells = (_md_text(item.get(key, "")) for key in keys)
                 rows.append("| " + " | ".join(cells) + " |")
         section(title, rows)
+
+    health = build_health(data)
+    section("루틴 건강 점수", [
+        f"- {health['score']}/100점 · {_md_text(health['grade'])}등급",
+        f"- {_md_text(health['headline'])}",
+        *(f"- {_md_text(f['label'])} {f['points']}/{f['max']}" for f in health["factors"]),
+        f"- 추천 {_md_text(health['top_tip'])}",
+    ])
 
     table("우선 도입 추천", data.get("candidates"), "루틴명 | 성격 | 예상 월 절약(회) | 처방",
           ("name", "kind", "saveMonthly", "tip"))
