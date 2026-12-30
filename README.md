@@ -21,6 +21,8 @@ It reads routine names, intervals and run history and shows **the 30-day free-de
 Each time the app opens it re-reads the `scheduled-actions/` folder in your own workspace, so a routine you add later is picked up by simply reopening it.
 (If the screen is opened without the app files it switches to **manual entry mode**, where routine names and intervals alone give the same calculation.)
 
+> **New to Pickle?** Pickle is a personal AI assistant for iPhone and Android. Install it through [pickle.com/i/DTPK7SW3](https://pickle.com/i/DTPK7SW3) (invite code `DTPK7SW3`). When the invitation is completed, both sides receive one full usage reset ticket. Available in Korea, the United States, Japan, Hong Kong, Singapore and Türkiye. This is my own invite link, so I also receive a ticket when you finish signing up.
+
 ## What it shows
 
 | Tab | Content |
