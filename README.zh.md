@@ -12,6 +12,7 @@
 - 将本地扫描结果保存为 Markdown 摘要、CSV 例程表或 JSON 数据。
 - 无法读取本地例程时，可手动输入并模拟。
 - 按照[三步安装指南](README.md#-install-in-three-lines)在 Pickle 中安装。
+- 第一次使用 Pickle？可通过[此邀请链接](https://pickle.com/i/DTPK7SW3)（邀请码 `DTPK7SW3`）安装；完成邀请后，双方各获得一张单日用量重置券（可在韩国、美国、日本、香港、新加坡和土耳其使用）。
 - [源代码仓库](https://github.com/lsszz2100/pickle-credit-optimizer)采用 [MIT 许可证](LICENSE)。
 
 ## 测试
