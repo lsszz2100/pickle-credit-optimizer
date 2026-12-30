@@ -12,6 +12,7 @@
 - ローカルの診断結果を Markdown の要約、CSV の一覧、JSON データで保存できます。
 - ローカルのルーチンを読み込めない場合は、手入力で試算できます。
 - [3 ステップのインストール手順](README.md#-install-in-three-lines)に沿って Pickle に追加できます。
+- Pickle をはじめて使う方は[こちらの招待リンク](https://pickle.com/i/DTPK7SW3)（招待コード `DTPK7SW3`）から。招待が完了すると双方に 1 日分の利用量リセットチケットが 1 枚ずつ付与されます（韓国・アメリカ・日本・香港・シンガポール・トルコで利用可能）。
 - [ソースコード](https://github.com/lsszz2100/pickle-credit-optimizer)は [MIT ライセンス](LICENSE)で公開しています。
 
 ## テスト
