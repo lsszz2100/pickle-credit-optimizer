@@ -1,5 +1,7 @@
 # ⚡ 피클 루틴 크레딧 절약 진단기
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/pickle-credit-optimizer?style=social)](https://github.com/lsszz2100/pickle-credit-optimizer/stargazers)
+
 [English](README.md) · **한국어** · [中文](README.zh.md) · [日本語](README.ja.md)
 
 피클(Pickle)에서 돌아가는 정기 루틴을 훑어 **"새 내용이 없는데도 매번 AI를 깨워 크레딧을 쓰는 루틴"** 을 찾아내고, 무료 사전 조건 체크(`check.sh`)로 0원 스킵하는 방법을 처방해 주는 미니앱입니다.
@@ -90,6 +92,8 @@ python3 -m unittest discover -s tests -v
 스케줄 표기 7종, 깨진 YAML·메타 없음·폴더 없음·심볼릭 링크 탈출, `once`/`interval`/`weekly` 계산,
 연말 날짜 경계, 일시정지 제외, 한·영 키워드 분류, 계산 불변식(음수 없음·실행률 0~1)을 검사합니다.
 건강 점수의 등급 경계, 비정상 입력, Markdown·JSON 리포트를 검사하고 Node.js가 있으면 Python과 수동 모드의 계산 결과도 비교합니다.
+
+⭐ 루틴 크레딧을 아끼는 데 도움이 되었다면 저장소에 [Star](https://github.com/lsszz2100/pickle-credit-optimizer/stargazers)를 눌러 주세요. 이슈와 아이디어는 언제나 환영합니다.
 
 ## 라이선스
 

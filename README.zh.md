@@ -2,6 +2,8 @@
 
 # ⚡ Pickle 例程点数节省诊断工具
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/pickle-credit-optimizer?style=social)](https://github.com/lsszz2100/pickle-credit-optimizer/stargazers)
+
 这款韩语界面的小应用根据本地例程的名称、运行周期和记录，估算优化前后的点数消耗。
 
 - 查看过去 30 天内通过免费预检查跳过 AI 调用的次数。

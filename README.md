@@ -1,5 +1,7 @@
 # ⚡ Pickle Routine Credit Saver
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/pickle-credit-optimizer?style=social)](https://github.com/lsszz2100/pickle-credit-optimizer/stargazers)
+
 **English** · [한국어](README.ko.md) · [中文](README.zh.md) · [日本語](README.ja.md)
 
 A mini-app that scans the recurring routines running in Pickle, finds the ones **that wake the AI every time even when nothing new arrived**, and prescribes how to skip them for free with a `check.sh` pre-condition.
@@ -93,6 +95,8 @@ python3 -m unittest discover -s tests -v
 
 The tests cover seven schedule notations, broken YAML, missing metadata, missing folder, symbolic-link escape, `once` / `interval` / `weekly` arithmetic, year-end date boundaries, excluding paused routines, Korean and English keyword classification, and calculation invariants (never negative, rate between 0 and 1).
 Health score tests cover grade boundaries, malformed input, Markdown and JSON reports, and Python–JavaScript parity when Node.js is available.
+
+⭐ If this mini-app saves your routine credits, [star the repository](https://github.com/lsszz2100/pickle-credit-optimizer/stargazers) — issues and ideas are welcome.
 
 ## License
 

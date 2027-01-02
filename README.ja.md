@@ -2,6 +2,8 @@
 
 # ⚡ Pickle ルーチンのクレジット節約診断
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/pickle-credit-optimizer?style=social)](https://github.com/lsszz2100/pickle-credit-optimizer/stargazers)
+
 ローカルのルーチン名、実行間隔、履歴をもとに、最適化前後の消費量を見積もる韓国語 UI のミニアプリです。
 
 - 過去 30 日間に無料の事前チェックで AI 呼び出しを省けた回数を確認できます。
